@@ -41,7 +41,9 @@ var commonUpdateProblems []CommonUpdateProblem = []CommonUpdateProblem{
 		name:                       "E002",
 		troubleshootingHeadingHash: "#e002---module-found-but-does-not-contain-package",
 		occurs: func(goInstallOutput string) bool {
-			r := regexp.MustCompile("module .* found .*, but does not contain package .*")
+			// "found (v1.2.3)" for a query such as @latest, just "found" for
+			// a pinned version.
+			r := regexp.MustCompile("module .* found( .*)?, but does not contain package .*")
 			return r.MatchString(goInstallOutput)
 		},
 	},

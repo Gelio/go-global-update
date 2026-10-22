@@ -21,7 +21,7 @@ import (
 
 func updateMockResponse(binary gobinaries.GoBinary, output string, err error) goclitest.MockResponse {
 	return goclitest.MockResponse{
-		Args:   []string{"install", fmt.Sprintf("%s@latest", binary.PathURL)},
+		Args:   []string{"install", binary.PathURL + "@" + binary.LatestVersion},
 		Output: output,
 		Error:  err,
 	}
@@ -217,7 +217,7 @@ func TestPreserveBuildTags(t *testing.T) {
 			gobinariestest.GetLatestVersionMockResponse(shfmtMockBinary.Binary),
 			gobinariestest.GetModuleInfoMockResponse(shfmtMockBinary),
 			{
-				Args:   []string{"install", "-tags", "a,b,c", fmt.Sprintf("%s@latest", shfmtMockBinary.Binary.PathURL)},
+				Args:   []string{"install", "-tags", "a,b,c", shfmtMockBinary.Binary.PathURL + "@" + shfmtMockBinary.Binary.LatestVersion},
 				Output: "",
 				Error:  nil,
 			},
@@ -373,4 +373,41 @@ func TestSummaryWriteErrorIsReturned(t *testing.T) {
 	err := UpdateBinaries(slog.New(slog.DiscardHandler), Options{DryRun: true}, failingWriter{}, &colorsFactory, &cmdRunner, &lister)
 
 	assert.ErrorContains(t, err, "broken pipe")
+}
+
+func TestNeverDowngradeNewerThanLatest(t *testing.T) {
+	gofumpt := gobinariestest.GetGofumptMockBinary() // installed v0.3.0
+	gofumpt.Binary.LatestVersion = "v0.2.0"
+	table := `
+Binary       Current version      Status
+gofumpt      v0.3.0               newer than latest v0.2.0`
+
+	for _, c := range []struct {
+		name    string
+		options Options
+		want    string
+	}{
+		{"default", Options{}, table},
+		{"force", Options{ForceReinstall: true}, table + `
+
+Skipping reinstalling gofumpt
+    The installed version v0.3.0 is newer than the latest version v0.2.0.
+    Reinstalling it would downgrade it.`},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			var output bytes.Buffer
+			lister := gobinariestest.TestSuccessDirectoryLister{Entries: []string{gofumpt.Binary.Name}}
+			cmdRunner := goclitest.TestGoCmdRunner{Responses: []goclitest.MockResponse{
+				gobinMockResponse(),
+				gobinariestest.GetModuleInfoMockResponse(gofumpt),
+				gobinariestest.GetLatestVersionMockResponse(gofumpt.Binary),
+			}}
+			colorsFactory := colors.NewFactory(false)
+
+			err := UpdateBinaries(slog.New(slog.DiscardHandler), c.options, &output, &colorsFactory, &cmdRunner, &lister)
+
+			require.NoError(t, err)
+			assert.Equal(t, strings.TrimSpace(c.want), strings.TrimSpace(output.String()))
+		})
+	}
 }

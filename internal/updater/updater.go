@@ -99,13 +99,14 @@ func printBinariesSummary(
 
 		binary := result.Binary
 		var latestVersionInfo string
-		if binary.LatestVersion != "" {
-			if binary.UpgradePossible() {
-				latestVersionInfo = fmt.Sprintf("can upgrade to %s", colorsFactory.NewDecorator(color.FgGreen)(binary.LatestVersion))
-			} else {
-				latestVersionInfo = "up-to-date"
-			}
-		} else {
+		switch binary.UpgradeStatus() {
+		case gobinaries.StatusCanUpgrade:
+			latestVersionInfo = fmt.Sprintf("can upgrade to %s", colorsFactory.NewDecorator(color.FgGreen)(binary.LatestVersion))
+		case gobinaries.StatusUpToDate:
+			latestVersionInfo = "up-to-date"
+		case gobinaries.StatusAhead:
+			latestVersionInfo = fmt.Sprintf("newer than latest %s", binary.LatestVersion)
+		default:
 			latestVersionInfo = colorsFactory.NewDecorator(color.FgYellow)("cannot upgrade")
 		}
 
@@ -153,14 +154,16 @@ func updateBinaries(
 		if result.Error != nil {
 			continue
 		}
-		if !result.Binary.UpgradePossible() && !options.ForceReinstall {
-			continue
-		}
+		binary := result.Binary
+		status := binary.UpgradeStatus()
 
-		if binary := result.Binary; binary.BuiltFromSource() {
-			verb := "reinstalling"
-			if result.Binary.UpgradePossible() {
-				verb = "upgrading"
+		if binary.BuiltFromSource() &&
+			(status == gobinaries.StatusCanUpgrade || status == gobinaries.StatusUnknown || options.ForceReinstall) {
+			// Binaries built with `go build` have an unknown latest version, but
+			// they are still reported as "upgrading" like before.
+			verb := "upgrading"
+			if status == gobinaries.StatusUpToDate || status == gobinaries.StatusAhead {
+				verb = "reinstalling"
 			}
 			fmt.Fprintf(out, "Skipping %s %s\n    ", verb, binaryNameFormatter(binary.Name))
 			if binary.BuiltWithGoBuild() {
@@ -183,7 +186,19 @@ func updateBinaries(
 			continue
 		}
 
-		binariesToUpdate = append(binariesToUpdate, result.Binary)
+		if status != gobinaries.StatusCanUpgrade && !options.ForceReinstall {
+			continue
+		}
+
+		if status == gobinaries.StatusAhead {
+			fmt.Fprintf(out, "Skipping reinstalling %s\n", binaryNameFormatter(binary.Name))
+			fmt.Fprintf(out, "    The installed version %s is newer than the latest version %s.\n",
+				binary.Version, binary.LatestVersion)
+			fmt.Fprintf(out, "    Reinstalling it would downgrade it.\n\n")
+			continue
+		}
+
+		binariesToUpdate = append(binariesToUpdate, binary)
 	}
 
 	if len(binariesToUpdate) == 0 {
@@ -205,7 +220,7 @@ func updateBinaries(
 			fmt.Fprintf(out, "Force-reinstalling %s %s%s ... ", binaryNameFormatter(binary.Name),
 				latestVersionFormatter(binary.LatestVersion), buildTagsInfo)
 		}
-		upgradeOutput, err := goCLI.UpgradePackage(binary.PathURL, binary.BuildTags)
+		upgradeOutput, err := goCLI.UpgradePackage(binary.PathURL, binary.LatestVersion, binary.BuildTags)
 		if err != nil {
 			upgradeErrors = append(upgradeErrors, err)
 			fmt.Fprintln(out, "❌")

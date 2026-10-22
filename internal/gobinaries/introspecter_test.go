@@ -10,6 +10,7 @@ import (
 	"github.com/Gelio/go-global-update/internal/gobinariestest"
 	"github.com/Gelio/go-global-update/internal/goclitest"
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 )
 
 func TestExtractValidModuleURL(t *testing.T) {
@@ -241,4 +242,24 @@ go-global-update: go1.23.1
 			assert.Equal(t, mockBinary.Binary, binary)
 		})
 	}
+}
+
+// go may print warnings on stderr even when it succeeds. They must not end up
+// in the latest version.
+func TestLatestVersionIgnoresStderrWarnings(t *testing.T) {
+	gofumpt := gobinariestest.GetGofumptMockBinary()
+	gofumpt.Binary.LatestVersion = "v0.4.0"
+	latest := gobinariestest.GetLatestVersionMockResponse(gofumpt.Binary)
+	latest.Stderr = "go: warning: ignoring go.mod in $GOPATH /home/test/go"
+	cmdRunner := goclitest.TestGoCmdRunner{Responses: []goclitest.MockResponse{
+		gobinariestest.GetModuleInfoMockResponse(gofumpt),
+		latest,
+	}}
+	introspecter := gobinaries.NewIntrospecter(&cmdRunner, gobinariestest.GOBIN, slog.New(slog.DiscardHandler))
+
+	binary, err := introspecter.Introspect("gofumpt")
+
+	require.NoError(t, err)
+	assert.Equal(t, "v0.4.0", binary.LatestVersion)
+	assert.Equal(t, gobinaries.StatusCanUpgrade, binary.UpgradeStatus())
 }

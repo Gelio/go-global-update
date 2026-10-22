@@ -1,9 +1,6 @@
 package gocli
 
-import (
-	"fmt"
-	"strings"
-)
+import "strings"
 
 func New(cmdRunner GoCmdRunner) GoCLI {
 	return GoCLI{
@@ -19,15 +16,17 @@ func (cli *GoCLI) GetEnvVar(name string) (string, error) {
 	return cli.cmdRunner.RunGoCommand("env", name)
 }
 
-func (cli *GoCLI) UpgradePackage(name string, buildTags []string) (string, error) {
+// UpgradePackage installs the package at the given version. Callers pass the
+// exact version they compared against, not "latest": the module's latest
+// version may change in between (e.g. a retraction) and could downgrade it.
+func (cli *GoCLI) UpgradePackage(name, version string, buildTags []string) (string, error) {
 	args := []string{"install"}
 
 	if len(buildTags) > 0 {
 		args = append(args, "-tags", strings.Join(buildTags, ","))
 	}
 
-	packageNameWithVersion := fmt.Sprintf("%s@latest", name)
-	args = append(args, packageNameWithVersion)
+	args = append(args, name+"@"+version)
 
 	return cli.cmdRunner.RunGoCommand(args...)
 }

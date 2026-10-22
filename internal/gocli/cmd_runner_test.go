@@ -3,6 +3,7 @@ package gocli_test
 import (
 	"log/slog"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"testing"
 
@@ -32,4 +33,27 @@ func TestRealGoCmdRunnerWithDir(t *testing.T) {
 	after, err := os.Getwd()
 	require.NoError(t, err)
 	assert.Equal(t, wd, after, "WithDir must not change the process working directory")
+}
+
+// go warns on stderr about a go.mod at the root of GOPATH and still succeeds.
+func TestRunGoCommandStdoutSeparatesStderr(t *testing.T) {
+	gopath := t.TempDir()
+	require.NoError(t, os.WriteFile(filepath.Join(gopath, "go.mod"), []byte("module example.com/warn\n\ngo 1.26.0\n"), 0o644))
+	t.Setenv("GOPATH", gopath)
+	base := gocli.NewCmdRunner(slog.New(slog.DiscardHandler))
+	runner := base.WithDir(gopath)
+
+	combined, err := runner.RunGoCommand("env", "GOPATH")
+	require.NoError(t, err, combined)
+	require.Contains(t, combined, "warning", "go no longer warns; pick another warning")
+
+	stdout, err := runner.RunGoCommandStdout("env", "GOPATH")
+	require.NoError(t, err)
+	assert.Equal(t, gopath, stdout)
+
+	_, err = runner.RunGoCommandStdout("list", "-m", "-f", "{{.Version}}", "not a module path@latest")
+	require.Error(t, err)
+	var exitErr *exec.ExitError
+	assert.ErrorAs(t, err, &exitErr)
+	assert.Contains(t, err.Error(), "\ngo: ", "stderr is part of the error")
 }

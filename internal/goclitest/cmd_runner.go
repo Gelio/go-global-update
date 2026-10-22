@@ -3,15 +3,20 @@ package goclitest
 import (
 	"fmt"
 	"path/filepath"
+	"strings"
 
 	"github.com/Gelio/go-global-update/internal/gocli"
 )
 
 type MockResponse struct {
 	// Dir, when non-empty, restricts the response to a runner using this directory.
-	Dir    string
-	Args   []string
+	Dir  string
+	Args []string
+	// Output is what the command prints on stdout.
 	Output string
+	// Stderr is what the command prints on stderr. RunGoCommand returns it
+	// before Output, like combined output.
+	Stderr string
 	Error  error
 }
 
@@ -27,6 +32,27 @@ func (r *TestGoCmdRunner) WithDir(dir string) gocli.GoCmdRunner {
 }
 
 func (r *TestGoCmdRunner) RunGoCommand(args ...string) (string, error) {
+	v, err := r.match(args)
+	if err != nil {
+		return "", err
+	}
+
+	return strings.TrimSpace(v.Stderr + "\n" + v.Output), v.Error
+}
+
+func (r *TestGoCmdRunner) RunGoCommandStdout(args ...string) (string, error) {
+	v, err := r.match(args)
+	if err != nil {
+		return "", err
+	}
+	if v.Error != nil && v.Stderr != "" {
+		return v.Output, fmt.Errorf("%w\n%s", v.Error, v.Stderr)
+	}
+
+	return v.Output, v.Error
+}
+
+func (r *TestGoCmdRunner) match(args []string) (MockResponse, error) {
 	for _, v := range r.Responses {
 		if v.Dir != "" && v.Dir != r.dir {
 			continue
@@ -44,11 +70,11 @@ func (r *TestGoCmdRunner) RunGoCommand(args ...string) (string, error) {
 			}
 		}
 		if match {
-			return v.Output, v.Error
+			return v, nil
 		}
 	}
 
-	return "", fmt.Errorf("could not match args: %v", args)
+	return MockResponse{}, fmt.Errorf("could not match args: %v", args)
 }
 
 func GetLatestVersionMockResponse(pathURL, version string) MockResponse {

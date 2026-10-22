@@ -35,6 +35,13 @@ go install: github.com/StevenACoffman/toolbox/cmd/checker@latest: module github.
 			expectedProblemNames: []string{"E002"},
 		},
 		{
+			name: "E002 module found but does not contain package at a pinned version",
+			goInstallOutput: `
+go: github.com/spf13/cobra/cobra@v1.10.2: module github.com/spf13/cobra@v1.10.2 found, but does not contain package github.com/spf13/cobra/cobra
+`,
+			expectedProblemNames: []string{"E002"},
+		},
+		{
 			name: "E003 go.mod path mismatch",
 			goInstallOutput: `
 go: downloading github.com/googleapis/gnostic v0.6.6

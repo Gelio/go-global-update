@@ -18,6 +18,12 @@
 - Print errors about binaries that could not be inspected after the summary
   table instead of above it
 
+- Compare versions using semantic versioning. Binaries installed at a version
+  newer than the latest release (pre-releases, pseudo-versions) show "newer than
+  latest" and are never downgraded, even with `--force`. Updates install the
+  version that was compared (`go install <path>@<version>`) instead of
+  `@latest`, so a release retracted in between cannot downgrade a binary
+
 ### Internal
 
 - Run `go` commands in `GOBIN` with `exec.Cmd.Dir` instead of changing the

@@ -94,8 +94,8 @@ look at [TROUBLESHOOTING.md](./TROUBLESHOOTING.md) for more information.
 1. Check the latest version for each binary using
    `go list -m -f "{{.Version}}" [path]`
 
-1. If the binary has a newer version, run `go install [package path]@latest` to
-   update it.
+1. If the binary has a newer version, run
+   `go install [package path]@[latest version]` to update it.
 
 ## Alternative tools
 

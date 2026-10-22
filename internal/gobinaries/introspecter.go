@@ -84,7 +84,9 @@ func (i *Introspecter) getModuleInfo(binaryPath string) (*parsedGoModuleInfo, er
 
 func (i *Introspecter) getLatestModuleVersion(moduleURL string) (string, error) {
 	latestVersionModule := fmt.Sprintf("%s@latest", moduleURL)
-	return i.cmdRunner.RunGoCommand("list", "-m", "-f", "{{.Version}}", latestVersionModule)
+	// NOTE: stdout only: go may print warnings on stderr even when it
+	// succeeds, which would make the version invalid.
+	return i.cmdRunner.RunGoCommandStdout("list", "-m", "-f", "{{.Version}}", latestVersionModule)
 }
 
 func findModuleURLInModuleOutput(output string) *parsedGoModuleInfo {
