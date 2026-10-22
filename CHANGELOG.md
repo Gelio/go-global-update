@@ -12,6 +12,9 @@
   GOBIN ()" error, and use the first `GOPATH` entry when `GOBIN` is unset, like
   `go install` does
 
+- Skip directories and other non-regular files in `GOBIN` instead of reporting
+  them as errors
+
 ### Internal
 
 - Run `go` commands in `GOBIN` with `exec.Cmd.Dir` instead of changing the
