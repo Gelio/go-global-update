@@ -219,23 +219,39 @@ func updateBinaries(
 }
 
 func getExecutableBinariesPath(cli *gocli.GoCLI) (string, error) {
-	gobin, err := cli.GetEnvVar("GOBIN")
+	gobin, err := getEnvVar(cli, "GOBIN")
 	if err != nil {
-		return "", nil
+		return "", err
 	}
 	if len(gobin) > 0 {
 		return gobin, nil
 	}
 
-	gopath, err := cli.GetEnvVar("GOPATH")
+	gopath, err := getEnvVar(cli, "GOPATH")
 	if err != nil {
-		return "", nil
-	}
-	if len(gopath) == 0 {
-		return "", errors.New("GOPATH and GOPATH are not defined in 'go env' command")
+		return "", err
 	}
 
-	gobin = filepath.Join(gopath, "bin")
+	// Like "go install", use the first GOPATH entry when GOBIN is unset.
+	for _, entry := range filepath.SplitList(gopath) {
+		if entry != "" {
+			return filepath.Join(entry, "bin"), nil
+		}
+	}
 
-	return gobin, nil
+	return "", errors.New("GOBIN and GOPATH are not defined in 'go env' output")
+}
+
+func getEnvVar(cli *gocli.GoCLI, name string) (string, error) {
+	value, err := cli.GetEnvVar(name)
+	if err != nil {
+		err = fmt.Errorf("could not run 'go env %s': %w", name, err)
+		if value != "" {
+			err = fmt.Errorf("%w\n%s", err, value)
+		}
+
+		return "", err
+	}
+
+	return value, nil
 }

@@ -2,8 +2,10 @@ package updater
 
 import (
 	"bytes"
+	"errors"
 	"fmt"
 	"log/slog"
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -11,6 +13,7 @@ import (
 	"github.com/Gelio/go-global-update/internal/colors"
 	"github.com/Gelio/go-global-update/internal/gobinaries"
 	"github.com/Gelio/go-global-update/internal/gobinariestest"
+	"github.com/Gelio/go-global-update/internal/gocli"
 	"github.com/Gelio/go-global-update/internal/goclitest"
 	"github.com/stretchr/testify/assert"
 )
@@ -242,4 +245,77 @@ shfmt       v3.4.2               can upgrade to v3.4.3
 Upgrading shfmt to v3.4.3 (build tags: a,b,c) ... ✅
 
 `), strings.TrimSpace(output.String()))
+}
+
+func TestGetExecutableBinariesPath(t *testing.T) {
+	envErr := errors.New("exit status 1")
+	sep := string(os.PathListSeparator)
+	gobinEmpty := goclitest.MockResponse{Args: []string{"env", "GOBIN"}, Output: ""}
+	gopath := func(output string, err error) goclitest.MockResponse {
+		return goclitest.MockResponse{Args: []string{"env", "GOPATH"}, Output: output, Error: err}
+	}
+	cases := []struct {
+		name      string
+		responses []goclitest.MockResponse
+		want      string
+		wantErr   string
+	}{
+		{
+			name:      "GOBIN set",
+			responses: []goclitest.MockResponse{{Args: []string{"env", "GOBIN"}, Output: "/gobin"}},
+			want:      "/gobin",
+		},
+		{
+			name:      "GOPATH fallback",
+			responses: []goclitest.MockResponse{gobinEmpty, gopath("/gopath", nil)},
+			want:      filepath.Join("/gopath", "bin"),
+		},
+		{
+			name:      "first GOPATH entry",
+			responses: []goclitest.MockResponse{gobinEmpty, gopath("/first"+sep+"/second", nil)},
+			want:      filepath.Join("/first", "bin"),
+		},
+		{
+			name:      "first non-empty GOPATH entry",
+			responses: []goclitest.MockResponse{gobinEmpty, gopath(sep+"/second", nil)},
+			want:      filepath.Join("/second", "bin"),
+		},
+		{
+			name: "go env GOBIN fails",
+			responses: []goclitest.MockResponse{
+				{Args: []string{"env", "GOBIN"}, Output: "go: bad env", Error: envErr},
+			},
+			wantErr: "could not run 'go env GOBIN': exit status 1\ngo: bad env",
+		},
+		{
+			name: "go env GOBIN fails silently",
+			responses: []goclitest.MockResponse{
+				{Args: []string{"env", "GOBIN"}, Output: "", Error: envErr},
+			},
+			wantErr: "could not run 'go env GOBIN': exit status 1",
+		},
+		{
+			name:      "go env GOPATH fails",
+			responses: []goclitest.MockResponse{gobinEmpty, gopath("go: bad env", envErr)},
+			wantErr:   "could not run 'go env GOPATH': exit status 1\ngo: bad env",
+		},
+		{
+			name:      "neither defined",
+			responses: []goclitest.MockResponse{gobinEmpty, gopath("", nil)},
+			wantErr:   "GOBIN and GOPATH are not defined in 'go env' output",
+		},
+	}
+
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			goCLI := gocli.New(&goclitest.TestGoCmdRunner{Responses: c.responses})
+			got, err := getExecutableBinariesPath(&goCLI)
+			if c.wantErr != "" {
+				assert.EqualError(t, err, c.wantErr)
+				return
+			}
+			assert.NoError(t, err)
+			assert.Equal(t, c.want, got)
+		})
+	}
 }

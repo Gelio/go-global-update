@@ -6,6 +6,12 @@
 
 - Require Go 1.26 or higher
 
+### Bug Fixes
+
+- Report `go env` failures instead of a confusing "could not change directory to
+  GOBIN ()" error, and use the first `GOPATH` entry when `GOBIN` is unset, like
+  `go install` does
+
 ### Internal
 
 - Update dependencies <https://github.com/Gelio/go-global-update/pull/32>
