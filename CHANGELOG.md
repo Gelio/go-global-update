@@ -14,6 +14,9 @@
 
 ### Internal
 
+- Run `go` commands in `GOBIN` with `exec.Cmd.Dir` instead of changing the
+  process working directory
+
 - Update dependencies <https://github.com/Gelio/go-global-update/pull/32>
 
   Thanks to [@reneleonhardt](https://github.com/reneleonhardt) for the

@@ -16,13 +16,8 @@ import (
 	"github.com/Gelio/go-global-update/internal/gocli"
 	"github.com/Gelio/go-global-update/internal/goclitest"
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 )
-
-type mockFilesystemUtils struct{}
-
-func (mockFilesystemUtils) Chdir(_ string) error {
-	return nil
-}
 
 func updateMockResponse(binary gobinaries.GoBinary, output string, err error) goclitest.MockResponse {
 	return goclitest.MockResponse{
@@ -63,10 +58,9 @@ func TestUpdateAllFoundBinaries(t *testing.T) {
 		},
 	}
 
-	fsutils := mockFilesystemUtils{}
 	colorsFactory := colors.NewFactory(false)
 
-	err := UpdateBinaries(logger, options, &output, &colorsFactory, &cmdRunner, &lister, fsutils)
+	err := UpdateBinaries(logger, options, &output, &colorsFactory, &cmdRunner, &lister)
 
 	assert.Nil(t, err)
 	assert.Equal(t, strings.TrimSpace(`
@@ -133,10 +127,9 @@ installed-from-source: go1.17
 		},
 	}
 
-	fsutils := mockFilesystemUtils{}
 	colorsFactory := colors.NewFactory(false)
 
-	err := UpdateBinaries(logger, options, &output, &colorsFactory, &cmdRunner, &lister, fsutils)
+	err := UpdateBinaries(logger, options, &output, &colorsFactory, &cmdRunner, &lister)
 
 	assert.Nil(t, err)
 	assert.Equal(t, strings.TrimSpace(`
@@ -186,10 +179,9 @@ func TestForceReinstallingBinaries(t *testing.T) {
 		},
 	}
 
-	fsutils := mockFilesystemUtils{}
 	colorsFactory := colors.NewFactory(false)
 
-	err := UpdateBinaries(logger, options, &output, &colorsFactory, &cmdRunner, &lister, fsutils)
+	err := UpdateBinaries(logger, options, &output, &colorsFactory, &cmdRunner, &lister)
 
 	assert.Nil(t, err)
 	assert.Equal(t, strings.TrimSpace(`
@@ -232,10 +224,9 @@ func TestPreserveBuildTags(t *testing.T) {
 		},
 	}
 
-	fsutils := mockFilesystemUtils{}
 	colorsFactory := colors.NewFactory(false)
 
-	err := UpdateBinaries(logger, options, &output, &colorsFactory, &cmdRunner, &lister, fsutils)
+	err := UpdateBinaries(logger, options, &output, &colorsFactory, &cmdRunner, &lister)
 
 	assert.Nil(t, err)
 	assert.Equal(t, strings.TrimSpace(`
@@ -318,4 +309,27 @@ func TestGetExecutableBinariesPath(t *testing.T) {
 			assert.Equal(t, c.want, got)
 		})
 	}
+}
+
+func TestGoCommandsRunInGOBIN(t *testing.T) {
+	gofumpt := gobinariestest.GetGofumptMockBinary()
+	gofumpt.Binary.LatestVersion = "v0.4.0"
+	inGOBIN := func(r goclitest.MockResponse) goclitest.MockResponse {
+		r.Dir = gobinariestest.GOBIN
+		return r
+	}
+	var output bytes.Buffer
+	lister := gobinariestest.TestSuccessDirectoryLister{Entries: []string{gofumpt.Binary.Name}}
+	cmdRunner := goclitest.TestGoCmdRunner{Responses: []goclitest.MockResponse{
+		gobinMockResponse(),
+		inGOBIN(gobinariestest.GetModuleInfoMockResponse(gofumpt)),
+		inGOBIN(gobinariestest.GetLatestVersionMockResponse(gofumpt.Binary)),
+		inGOBIN(updateMockResponse(gofumpt.Binary, "", nil)),
+	}}
+	colorsFactory := colors.NewFactory(false)
+
+	err := UpdateBinaries(slog.New(slog.DiscardHandler), Options{}, &output, &colorsFactory, &cmdRunner, &lister)
+
+	require.NoError(t, err, output.String())
+	assert.Contains(t, output.String(), "Upgrading gofumpt to v0.4.0 ... ✅")
 }

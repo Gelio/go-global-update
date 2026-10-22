@@ -36,7 +36,6 @@ func UpdateBinaries(
 	colorsFactory *colors.DecoratorFactory,
 	cmdRunner gocli.GoCmdRunner,
 	lister gobinaries.DirectoryLister,
-	fs FilesystemUtils,
 ) error {
 	goCLI := gocli.New(cmdRunner)
 	gobin, err := getExecutableBinariesPath(&goCLI)
@@ -46,11 +45,10 @@ func UpdateBinaries(
 
 	logger.Debug("found GOBIN path", "GOBIN", gobin)
 
-	if err := fs.Chdir(gobin); err != nil {
-		return fmt.Errorf("could not change directory to GOBIN (%s): %w", gobin, err)
-	}
+	gobinRunner := cmdRunner.WithDir(gobin)
+	gobinCLI := gocli.New(gobinRunner)
 
-	introspecter := gobinaries.NewIntrospecter(cmdRunner, gobin, logger)
+	introspecter := gobinaries.NewIntrospecter(gobinRunner, gobin, logger)
 	binaryNames, err := resolveBinaryNames(options.BinariesToUpdate, lister, gobin)
 	if err != nil {
 		return err
@@ -60,7 +58,7 @@ func UpdateBinaries(
 	printBinariesSummary(introspectionResults, out, colorsFactory, options.Verbose)
 
 	if !options.DryRun {
-		return updateBinaries(introspectionResults, &goCLI, out, colorsFactory, options)
+		return updateBinaries(introspectionResults, &gobinCLI, out, colorsFactory, options)
 	}
 
 	return nil

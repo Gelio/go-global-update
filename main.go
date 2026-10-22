@@ -91,7 +91,6 @@ If arguments are provided, only those binaries will be updated.`,
 				&colorsDecoratorFactory,
 				&cmdRunner,
 				&gobinaries.FilesystemDirectoryLister{},
-				&updater.Filesystem{},
 			)
 			return err
 		},
