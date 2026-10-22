@@ -5,7 +5,9 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
+	"path"
 	"path/filepath"
+	"slices"
 	"strings"
 	"text/tabwriter"
 
@@ -23,6 +25,14 @@ type Options struct {
 	BinariesToUpdate []string
 	// Whether to force reinstalling/updating all binaries.
 	ForceReinstall bool
+	// Jobs is the maximum number of go commands (version checks and installs)
+	// running in parallel. Must be at least 1.
+	Jobs int
+}
+
+type installResult struct {
+	output string
+	err    error
 }
 
 // UpdateBinaries updates binaries in GOBIN
@@ -37,18 +47,25 @@ func UpdateBinaries(
 	cmdRunner gocli.GoCmdRunner,
 	lister gobinaries.DirectoryLister,
 ) error {
-	goCLI := gocli.New(cmdRunner)
-	gobin, err := getExecutableBinariesPath(&goCLI)
+	if options.Jobs < 1 {
+		return fmt.Errorf("--jobs must be at least 1, got %d", options.Jobs)
+	}
+
+	// NOTE: go env runs once, before the limiter exists, in the caller's
+	// working directory.
+	envCLI := gocli.New(cmdRunner)
+	gobin, err := getExecutableBinariesPath(&envCLI)
 	if err != nil {
 		return fmt.Errorf("could not determine GOBIN path: %w", err)
 	}
 
 	logger.Debug("found GOBIN path", "GOBIN", gobin)
 
-	gobinRunner := cmdRunner.WithDir(gobin)
-	gobinCLI := gocli.New(gobinRunner)
+	// One limiter bounds every go command that runs from now on.
+	runner := gocli.NewLimitedCmdRunner(cmdRunner.WithDir(gobin), options.Jobs)
+	gobinCLI := gocli.New(runner)
 
-	introspecter := gobinaries.NewIntrospecter(gobinRunner, gobin, logger)
+	introspecter := gobinaries.NewIntrospecter(runner, gobin, logger)
 	binaryNames, err := resolveBinaryNames(options.BinariesToUpdate, lister, gobin)
 	if err != nil {
 		return err
@@ -69,7 +86,15 @@ func UpdateBinaries(
 
 func resolveBinaryNames(binariesToUpdate []string, lister gobinaries.DirectoryLister, gobin string) ([]string, error) {
 	if len(binariesToUpdate) > 0 {
-		return binariesToUpdate, nil
+		// Duplicates would be installed concurrently into the same file.
+		var names []string
+		for _, name := range binariesToUpdate {
+			if !slices.Contains(names, name) {
+				names = append(names, name)
+			}
+		}
+
+		return names, nil
 	}
 
 	binaryNames, err := lister.ListDirectoryEntries(gobin)
@@ -207,7 +232,50 @@ func updateBinaries(
 
 	latestVersionFormatter := colorsFactory.NewDecorator(color.FgGreen)
 
-	for _, binary := range binariesToUpdate {
+	// Binaries that go install writes to the same file (a renamed copy, or
+	// the same package with other build tags) are installed one after another
+	// by the same worker, so they never write the file concurrently. Names are
+	// compared case-insensitively on every platform: Windows and macOS
+	// filesystems usually are, and serialising a few more installs is harmless.
+	var groups [][]int
+	groupOf := map[string]int{}
+	for i, b := range binariesToUpdate {
+		name := strings.ToLower(executableName(b.PathURL))
+		g, ok := groupOf[name]
+		if !ok {
+			g = len(groups)
+			groupOf[name] = g
+			groups = append(groups, nil)
+		}
+		groups[g] = append(groups[g], i)
+	}
+
+	// Workers consume groups in input order, so with one job installs run
+	// strictly one after another. Results are printed in input order.
+	done := make([]chan installResult, len(binariesToUpdate))
+	for i := range done {
+		done[i] = make(chan installResult, 1)
+	}
+	queue := make(chan []int)
+	go func() {
+		for _, group := range groups {
+			queue <- group
+		}
+		close(queue)
+	}()
+	for range min(options.Jobs, len(groups)) {
+		go func() {
+			for group := range queue {
+				for _, i := range group {
+					b := binariesToUpdate[i]
+					output, err := goCLI.UpgradePackage(b.PathURL, b.LatestVersion, b.BuildTags)
+					done[i] <- installResult{output, err}
+				}
+			}
+		}()
+	}
+
+	for i, binary := range binariesToUpdate {
 		var buildTagsInfo string
 		if len(binary.BuildTags) > 0 {
 			buildTagsInfo = fmt.Sprintf(" (build tags: %s)", faintFormatter(strings.Join(binary.BuildTags, ",")))
@@ -220,7 +288,8 @@ func updateBinaries(
 			fmt.Fprintf(out, "Force-reinstalling %s %s%s ... ", binaryNameFormatter(binary.Name),
 				latestVersionFormatter(binary.LatestVersion), buildTagsInfo)
 		}
-		upgradeOutput, err := goCLI.UpgradePackage(binary.PathURL, binary.LatestVersion, binary.BuildTags)
+		result := <-done[i]
+		upgradeOutput, err := result.output, result.err
 		if err != nil {
 			upgradeErrors = append(upgradeErrors, err)
 			fmt.Fprintln(out, "❌")
@@ -245,6 +314,32 @@ func updateBinaries(
 	}
 
 	return nil
+}
+
+// executableName returns the file name go install gives the binary of
+// pathURL: its last element, or the one before a major version suffix such as
+// /v2 (like cmd/go's DefaultExecName).
+func executableName(pathURL string) string {
+	dir, name := path.Split(pathURL)
+	if dir != "" && isMajorVersionSuffix(name) {
+		_, name = path.Split(path.Clean(dir))
+	}
+
+	return name
+}
+
+// isMajorVersionSuffix reports whether elem is vN with N >= 2.
+func isMajorVersionSuffix(elem string) bool {
+	if len(elem) < 2 || elem[0] != 'v' || elem[1] == '0' || elem == "v1" {
+		return false
+	}
+	for _, c := range elem[1:] {
+		if c < '0' || c > '9' {
+			return false
+		}
+	}
+
+	return true
 }
 
 func getExecutableBinariesPath(cli *gocli.GoCLI) (string, error) {

@@ -6,6 +6,14 @@
 
 - Require Go 1.26 or higher
 
+### Features
+
+- Add `-j/--jobs N` to limit how many `go` commands run in parallel (default:
+  `GOMAXPROCS`, at most 8). Updates now install binaries in parallel; output
+  order is unchanged. Binaries that `go install` writes to the same file, such
+  as a renamed copy, are installed one after another, and a binary named twice
+  on the command line is updated once
+
 ### Bug Fixes
 
 - Report `go env` failures instead of a confusing "could not change directory to

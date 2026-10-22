@@ -360,3 +360,14 @@ func TestPreserveBuildTags(t *testing.T) {
 	assert.Contains(t, output, "-tags=tagA,tagB", "expected build tags not found after updating")
 	assert.NotContains(t, output, "v3.4.2", "binary was not updated")
 }
+
+// No network: --jobs is validated before any go command runs.
+func TestJobsFlagRejectsZero(t *testing.T) {
+	ensureIntegrationTestsDirExists(t)
+	gobin := prepareTempGobin(t)
+	defer os.RemoveAll(gobin)
+
+	output, err := newGoGlobalUpdateCommand(t, gobin, "--jobs", "0", "--dry-run").CombinedOutput()
+	assert.NotNil(t, err)
+	assert.Contains(t, string(output), "--jobs must be at least 1, got 0")
+}

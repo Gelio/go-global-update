@@ -1,9 +1,11 @@
 package goclitest
 
 import (
+	"errors"
 	"fmt"
 	"path/filepath"
 	"strings"
+	"time"
 
 	"github.com/Gelio/go-global-update/internal/gocli"
 )
@@ -18,17 +20,23 @@ type MockResponse struct {
 	// before Output, like combined output.
 	Stderr string
 	Error  error
+	// WaitFor, when non-nil, delays the response until the channel is closed.
+	// After 2 seconds the response fails with a timeout error instead.
+	WaitFor <-chan struct{}
 }
 
 type TestGoCmdRunner struct {
 	Responses []MockResponse
+	// OnRun, when non-nil, is called at the start of every RunGoCommand. It must
+	// be safe for concurrent use.
+	OnRun func(args []string)
 
 	dir string
 }
 
 // WithDir returns a copy of the runner that reports dir as its directory.
 func (r *TestGoCmdRunner) WithDir(dir string) gocli.GoCmdRunner {
-	return &TestGoCmdRunner{Responses: r.Responses, dir: dir}
+	return &TestGoCmdRunner{Responses: r.Responses, OnRun: r.OnRun, dir: dir}
 }
 
 func (r *TestGoCmdRunner) RunGoCommand(args ...string) (string, error) {
@@ -53,6 +61,10 @@ func (r *TestGoCmdRunner) RunGoCommandStdout(args ...string) (string, error) {
 }
 
 func (r *TestGoCmdRunner) match(args []string) (MockResponse, error) {
+	if r.OnRun != nil {
+		r.OnRun(args)
+	}
+
 	for _, v := range r.Responses {
 		if v.Dir != "" && v.Dir != r.dir {
 			continue
@@ -70,6 +82,14 @@ func (r *TestGoCmdRunner) match(args []string) (MockResponse, error) {
 			}
 		}
 		if match {
+			if v.WaitFor != nil {
+				select {
+				case <-v.WaitFor:
+				case <-time.After(2 * time.Second):
+					return MockResponse{}, errors.New("mock: timed out waiting")
+				}
+			}
+
 			return v, nil
 		}
 	}
