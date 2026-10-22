@@ -333,3 +333,44 @@ func TestGoCommandsRunInGOBIN(t *testing.T) {
 	require.NoError(t, err, output.String())
 	assert.Contains(t, output.String(), "Upgrading gofumpt to v0.4.0 ... ✅")
 }
+
+func TestIntrospectionErrorsPrintedAfterTable(t *testing.T) {
+	gofumpt := gobinariestest.GetGofumptMockBinary()
+	var output bytes.Buffer
+	lister := gobinariestest.TestSuccessDirectoryLister{Entries: []string{"broken", gofumpt.Binary.Name}}
+	cmdRunner := goclitest.TestGoCmdRunner{Responses: []goclitest.MockResponse{
+		gobinMockResponse(),
+		gobinariestest.GetModuleInfoMockResponse(gofumpt),
+		gobinariestest.GetLatestVersionMockResponse(gofumpt.Binary),
+	}}
+	colorsFactory := colors.NewFactory(false)
+
+	err := UpdateBinaries(slog.New(slog.DiscardHandler), Options{DryRun: true}, &output, &colorsFactory, &cmdRunner, &lister)
+
+	require.NoError(t, err) // Task 10 turns this into an error
+	out := output.String()
+	tableRow := strings.Index(out, "gofumpt")
+	errorLine := strings.Index(out, "could not introspect binary broken")
+	require.NotEqual(t, -1, tableRow)
+	require.NotEqual(t, -1, errorLine)
+	assert.Less(t, tableRow, errorLine, "errors must follow the table\n%s", out)
+}
+
+type failingWriter struct{}
+
+func (failingWriter) Write([]byte) (int, error) { return 0, errors.New("broken pipe") }
+
+func TestSummaryWriteErrorIsReturned(t *testing.T) {
+	gofumpt := gobinariestest.GetGofumptMockBinary()
+	lister := gobinariestest.TestSuccessDirectoryLister{Entries: []string{gofumpt.Binary.Name}}
+	cmdRunner := goclitest.TestGoCmdRunner{Responses: []goclitest.MockResponse{
+		gobinMockResponse(),
+		gobinariestest.GetModuleInfoMockResponse(gofumpt),
+		gobinariestest.GetLatestVersionMockResponse(gofumpt.Binary),
+	}}
+	colorsFactory := colors.NewFactory(false)
+
+	err := UpdateBinaries(slog.New(slog.DiscardHandler), Options{DryRun: true}, failingWriter{}, &colorsFactory, &cmdRunner, &lister)
+
+	assert.ErrorContains(t, err, "broken pipe")
+}

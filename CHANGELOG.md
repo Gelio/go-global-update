@@ -15,6 +15,9 @@
 - Skip directories and other non-regular files in `GOBIN` instead of reporting
   them as errors
 
+- Print errors about binaries that could not be inspected after the summary
+  table instead of above it
+
 ### Internal
 
 - Run `go` commands in `GOBIN` with `exec.Cmd.Dir` instead of changing the

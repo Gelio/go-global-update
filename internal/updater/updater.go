@@ -55,7 +55,10 @@ func UpdateBinaries(
 	}
 
 	introspectionResults := gobinaries.IntrospectBinaries(&introspecter, binaryNames)
-	printBinariesSummary(introspectionResults, out, colorsFactory, options.Verbose)
+	err = printBinariesSummary(introspectionResults, out, colorsFactory, options.Verbose)
+	if err != nil {
+		return err
+	}
 
 	if !options.DryRun {
 		return updateBinaries(introspectionResults, &gobinCLI, out, colorsFactory, options)
@@ -82,14 +85,15 @@ func printBinariesSummary(
 	out io.Writer,
 	colorsFactory *colors.DecoratorFactory,
 	verbose bool,
-) {
+) error {
 	tabWriter := tabwriter.NewWriter(out, 0, 0, 6, ' ', tabwriter.StripEscape)
 	fmt.Fprintln(tabWriter, "Binary\tCurrent version\tStatus")
-	defer tabWriter.Flush()
+
+	var introspectionErrors []error
 
 	for _, result := range introspectionResults {
 		if result.Error != nil {
-			fmt.Fprintln(out, result.Error)
+			introspectionErrors = append(introspectionErrors, result.Error)
 			continue
 		}
 
@@ -116,6 +120,18 @@ func printBinariesSummary(
 		// @see https://stackoverflow.com/questions/35398497/how-do-i-get-colors-to-work-with-golang-tabwriter
 		fmt.Fprintf(tabWriter, "%s\t%s\t%s\n", name, binary.Version, latestVersionInfo)
 	}
+
+	if err := tabWriter.Flush(); err != nil {
+		return fmt.Errorf("could not print the binaries summary: %w", err)
+	}
+
+	for _, err := range introspectionErrors {
+		if _, writeErr := fmt.Fprintln(out, err); writeErr != nil {
+			return fmt.Errorf("could not print the binaries summary: %w", writeErr)
+		}
+	}
+
+	return nil
 }
 
 func updateBinaries(
