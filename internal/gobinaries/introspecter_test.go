@@ -331,6 +331,22 @@ func TestLatestVersionLookupFailureIsAnError(t *testing.T) {
 	assert.ErrorContains(t, err, "could not get latest version of mvdan.cc/gofumpt")
 }
 
+func TestModuleInfoIgnoresKeysInsideBuildSettings(t *testing.T) {
+	mockBinary := gobinariestest.GetShfmtMockBinary()
+	mockBinary.ModuleInfo += "\tbuild\t-ldflags=\"-X main.note=x mod b v9.9.9 path c\"\n"
+
+	cmdRunner := goclitest.TestGoCmdRunner{Responses: []goclitest.MockResponse{
+		gobinariestest.GetModuleInfoMockResponse(mockBinary),
+		gobinariestest.GetLatestVersionMockResponse(mockBinary.Binary),
+	}}
+	introspecter := gobinaries.NewIntrospecter(&cmdRunner, gobinariestest.GOBIN, slog.New(slog.DiscardHandler))
+
+	binary, err := introspecter.Introspect(mockBinary.Binary.Name)
+
+	require.NoError(t, err)
+	assert.Equal(t, mockBinary.Binary, binary)
+}
+
 // go may print warnings on stderr even when it succeeds. They must not end up
 // in the latest version.
 func TestLatestVersionIgnoresStderrWarnings(t *testing.T) {

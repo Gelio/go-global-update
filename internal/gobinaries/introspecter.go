@@ -99,7 +99,7 @@ func (i *Introspecter) getLatestModuleVersion(moduleURL string) (string, error) 
 }
 
 func findModuleURLInModuleOutput(output string) *parsedGoModuleInfo {
-	r := regexp.MustCompile(`\s(path|mod)\s+([^\s]+)(\s+([^\s]+))?`)
+	r := regexp.MustCompile(`^\s+(path|mod)\s+(\S+)(?:\s+(\S+))?`)
 
 	goModuleInfo := parsedGoModuleInfo{}
 
@@ -117,7 +117,7 @@ func findModuleURLInModuleOutput(output string) *parsedGoModuleInfo {
 			matchedPath = true
 		case "mod":
 			goModuleInfo.moduleURL = matches[2]
-			goModuleInfo.version = matches[4]
+			goModuleInfo.version = matches[3]
 			matchedMod = true
 		default:
 			panic(fmt.Sprintf("unknown match %s", matches[0]))

@@ -44,6 +44,9 @@
   version that was compared (`go install <path>@<version>`) instead of
   `@latest`, so a release retracted in between cannot downgrade a binary
 
+- Read the module path from the `mod` line of `go version -m` only, not from
+  build settings such as `-ldflags` that contain the word `mod`
+
 ### Internal
 
 - Run `go` commands in `GOBIN` with `exec.Cmd.Dir` instead of changing the
