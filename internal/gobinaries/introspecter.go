@@ -31,25 +31,32 @@ func (i *Introspecter) Introspect(binaryName string) (GoBinary, error) {
 		return GoBinary{}, fmt.Errorf("could not get module info about %v: %w", binaryPath, err)
 	}
 
-	latestVersion := ""
+	goBinary := GoBinary{
+		ModuleURL: moduleInfo.moduleURL,
+		PathURL:   moduleInfo.pathURL,
+		Version:   moduleInfo.version,
+		Name:      binaryName,
+		Path:      binaryPath,
+		VCS:       moduleInfo.vcs,
+		BuildTags: moduleInfo.buildTags,
+	}
+
 	// NOTE: module URL may be missing on go 1.18 for binaries built using `go build`
 	// In case the package is built from source (path is
 	// "command-line-arguments"), behave consistently on all go versions
 	if moduleInfo.moduleURL != "" && moduleInfo.pathURL != "command-line-arguments" {
-		latestVersion, err = i.getLatestModuleVersion(moduleInfo.moduleURL)
-		if err != nil {
+		latestVersion, err := i.getLatestModuleVersion(moduleInfo.moduleURL)
+		switch {
+		case err == nil:
+			goBinary.LatestVersion = latestVersion
+		case goBinary.BuiltFromSource():
+			// The module may be unpublished. A source build is never updated
+			// (E001), so its latest version is not needed.
+			i.logger.Debug("could not get latest version of a binary built from source",
+				"name", binaryName, "error", err, "output", latestVersion)
+		default:
 			return GoBinary{}, fmt.Errorf("could not get latest version of %v: %w", moduleInfo.moduleURL, err)
 		}
-	}
-
-	goBinary := GoBinary{
-		ModuleURL:     moduleInfo.moduleURL,
-		PathURL:       moduleInfo.pathURL,
-		Version:       moduleInfo.version,
-		Name:          binaryName,
-		Path:          binaryPath,
-		LatestVersion: latestVersion,
-		BuildTags:     moduleInfo.buildTags,
 	}
 	i.logger.Debug("introspected binary", "name", binaryName, "binary", goBinary)
 
@@ -61,6 +68,7 @@ type parsedGoModuleInfo struct {
 	pathURL   string
 	version   string
 	buildTags []string
+	vcs       string
 }
 
 func (i *Introspecter) getModuleInfo(binaryPath string) (*parsedGoModuleInfo, error) {
@@ -73,6 +81,7 @@ func (i *Introspecter) getModuleInfo(binaryPath string) (*parsedGoModuleInfo, er
 		return nil, fmt.Errorf("could not parse module information for binary %s", binaryPath)
 	}
 	goModuleInfo.buildTags = findBuildTagsInModuleOutput(moduleOutput)
+	goModuleInfo.vcs = findBuildSetting(moduleOutput, "vcs")
 	if len(goModuleInfo.buildTags) > 0 {
 		i.logger.Debug("found build tags", "path", binaryPath, "tags", goModuleInfo.buildTags)
 	} else {
@@ -146,4 +155,18 @@ func findBuildTagsInModuleOutput(output string) []string {
 	}
 
 	return buildTags
+}
+
+// findBuildSetting returns the value of a `build key=value` line, or "" if the
+// setting is absent.
+func findBuildSetting(output, key string) string {
+	r := regexp.MustCompile(`^\s+build\s+` + regexp.QuoteMeta(key) + `=(\S*)\s*$`)
+
+	for _, l := range strings.Split(output, "\n") {
+		if matches := r.FindStringSubmatch(l); matches != nil {
+			return matches[1]
+		}
+	}
+
+	return ""
 }

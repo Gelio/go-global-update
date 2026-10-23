@@ -13,6 +13,10 @@ type GoBinary struct {
 	Version       string
 	LatestVersion string
 
+	// VCS is the `build vcs=` setting from `go version -m` (e.g. "git"). It is
+	// empty for binaries built from the module cache.
+	VCS string
+
 	// Build tags that were used to build the binary.
 	// They correspond to the `-tags` option in `go build`.
 	//
@@ -58,9 +62,12 @@ func (b *GoBinary) UpgradePossible() bool {
 	return b.UpgradeStatus() == StatusCanUpgrade
 }
 
-// BuiltFromSource determines whether the binary was built or installed from source.
+// BuiltFromSource determines whether the binary was built or installed from
+// source. Since Go 1.24, builds in a VCS checkout are stamped with a
+// VCS-derived version (tag, pseudo-version, +dirty) instead of "(devel)", but
+// they carry the vcs build setting.
 func (b *GoBinary) BuiltFromSource() bool {
-	return b.Version == "(devel)"
+	return b.Version == "(devel)" || b.VCS != ""
 }
 
 func (b *GoBinary) BuiltWithGoBuild() bool {

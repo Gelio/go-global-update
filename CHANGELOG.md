@@ -16,6 +16,13 @@
 
 ### Bug Fixes
 
+- Detect binaries built from a git checkout with Go 1.24+ (VCS-stamped versions
+  such as `v1.2.3`, `v1.2.3+dirty` or pseudo-versions) as built from source
+  (E001) instead of replacing them with the published version. This includes
+  prebuilt release binaries; reinstall them once with
+  `go install <path>@latest`. Source builds of unpublished modules report E001
+  too instead of a failed version lookup
+
 - Report `go env` failures instead of a confusing "could not change directory to
   GOBIN ()" error, and use the first `GOPATH` entry when `GOBIN` is unset, like
   `go install` does

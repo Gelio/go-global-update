@@ -158,6 +158,46 @@ Skipping upgrading installed-from-source
   `), strings.TrimSpace(output.String()))
 }
 
+func TestSkipUpgradingVCSStampedBinary(t *testing.T) {
+	mockBinary := gobinariestest.MockBinary{
+		Binary: gobinaries.GoBinary{
+			Name:          "vcs-stamped",
+			ModuleURL:     "github.com/Gelio/vcs-stamped",
+			PathURL:       "github.com/Gelio/vcs-stamped",
+			Path:          filepath.Join(gobinariestest.GOBIN, "vcs-stamped"),
+			Version:       "v0.1.0",
+			VCS:           "git",
+			LatestVersion: "v0.2.0",
+		},
+		ModuleInfo: "vcs-stamped: go1.27.2\n" +
+			"\tpath\tgithub.com/Gelio/vcs-stamped\n" +
+			"\tmod\tgithub.com/Gelio/vcs-stamped\tv0.1.0\t\n" +
+			"\tbuild\tvcs=git\n",
+	}
+	var output bytes.Buffer
+	lister := gobinariestest.TestSuccessDirectoryLister{Entries: []string{mockBinary.Binary.Name}}
+	cmdRunner := goclitest.TestGoCmdRunner{Responses: []goclitest.MockResponse{
+		gobinMockResponse(),
+		gobinariestest.GetModuleInfoMockResponse(mockBinary),
+		gobinariestest.GetLatestVersionMockResponse(mockBinary.Binary),
+	}}
+	colorsFactory := colors.NewFactory(false)
+
+	err := UpdateBinaries(slog.New(slog.DiscardHandler), Options{Jobs: 4}, &output, &colorsFactory, &cmdRunner, &lister)
+
+	assert.NoError(t, err)
+	assert.Equal(t, strings.TrimSpace(`
+Binary           Current version      Status
+vcs-stamped      v0.1.0               can upgrade to v0.2.0
+
+Skipping upgrading vcs-stamped
+    The binary was installed from source (probably using "go install" in the cloned repository).
+    Install the binary using "go install github.com/Gelio/vcs-stamped@latest" instead.
+    This seems like a known problem E001.
+    See https://github.com/Gelio/go-global-update/blob/main/TROUBLESHOOTING.md#e001---binaries-built-from-source
+    for more information.`), strings.TrimSpace(output.String()))
+}
+
 func TestForceReinstallingBinaries(t *testing.T) {
 	gofumptMockBinary := gobinariestest.GetGofumptMockBinary()
 	shfmtMockBinary := gobinariestest.GetShfmtMockBinary()
