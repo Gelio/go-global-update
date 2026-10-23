@@ -1,0 +1,36 @@
+name: Fuzz
+on:
+  schedule:
+    - cron: "0 4 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  fuzz:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    # Run the toolchain setup-go installed; never auto-download a newer one
+    env:
+      GOTOOLCHAIN: local
+    strategy:
+      # go test -fuzz accepts one target per run
+      matrix:
+        target: [FuzzParseModuleInfo, FuzzModuleInfoRoundTrip, FuzzUpgradeStatus]
+      fail-fast: false
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: stable
+
+      - name: Fuzz ${{ matrix.target }}
+        run: >-
+          go test -run '^$' -fuzz '^${{ matrix.target }}$' -fuzztime 10m
+          ./internal/gobinaries
+
+      - name: Print failing inputs
+        if: failure()
+        run:
+          find internal/gobinaries/testdata/fuzz -type f -print -exec cat {} \;
