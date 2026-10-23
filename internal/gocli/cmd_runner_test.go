@@ -35,6 +35,22 @@ func TestRealGoCmdRunnerWithDir(t *testing.T) {
 	assert.Equal(t, wd, after, "WithDir must not change the process working directory")
 }
 
+func TestExitCode(t *testing.T) {
+	runner := gocli.NewCmdRunner(slog.New(slog.DiscardHandler))
+	_, err := runner.RunGoCommand("version", "-m", filepath.Join(t.TempDir(), "missing"))
+	require.Error(t, err)
+	code, ok := gocli.ExitCode(err)
+	assert.True(t, ok, "a completed go command that exits non-zero")
+	assert.Equal(t, 1, code)
+
+	startErr := exec.Command(filepath.Join(t.TempDir(), "missing")).Run()
+	require.Error(t, startErr)
+	_, ok = gocli.ExitCode(startErr)
+	assert.False(t, ok, "a command that failed to start")
+	_, ok = gocli.ExitCode(nil)
+	assert.False(t, ok)
+}
+
 // go warns on stderr about a go.mod at the root of GOPATH and still succeeds.
 func TestRunGoCommandStdoutSeparatesStderr(t *testing.T) {
 	gopath := t.TempDir()

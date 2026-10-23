@@ -21,6 +21,10 @@
 
 ### Bug Fixes
 
+- Exit with a non-zero status when a binary cannot be inspected (a missing or
+  non-Go binary or a directory named on the command line, or a failed version
+  lookup). Non-Go files in `GOBIN`, such as scripts, are skipped with a note
+
 - Detect binaries built from a git checkout with Go 1.24+ (VCS-stamped versions
   such as `v1.2.3`, `v1.2.3+dirty` or pseudo-versions) as built from source
   (E001) instead of replacing them with the published version. This includes

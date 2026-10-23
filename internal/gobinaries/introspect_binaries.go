@@ -6,6 +6,7 @@ import (
 )
 
 type IntrospectionResult struct {
+	Name   string
 	Binary GoBinary
 	Error  error
 }
@@ -24,6 +25,7 @@ func IntrospectBinaries(introspecter *Introspecter, binaryNames []string) []Intr
 			}
 
 			results[i] = IntrospectionResult{
+				Name:   binaryName,
 				Binary: binary,
 				Error:  err,
 			}

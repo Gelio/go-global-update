@@ -4,7 +4,9 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/Gelio/go-global-update/internal/gobinaries"
@@ -345,6 +347,91 @@ func TestModuleInfoIgnoresKeysInsideBuildSettings(t *testing.T) {
 
 	require.NoError(t, err)
 	assert.Equal(t, mockBinary.Binary, binary)
+}
+
+func TestNotGoBinaryError(t *testing.T) {
+	cases := []struct {
+		name   string
+		file   string
+		output string
+	}{
+		{"executable script", "script.sh", "script.sh: could not read Go build info from script.sh: unrecognized file format"},
+		// go version -m prints nothing for a non-executable file
+		{"non-executable file", "notes.txt", ""},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			cmdRunner := goclitest.TestGoCmdRunner{Responses: []goclitest.MockResponse{{
+				Args:   []string{"version", "-m", filepath.Join(gobinariestest.GOBIN, c.file)},
+				Output: c.output,
+				Error:  &goclitest.ExitError{Code: 1},
+			}}}
+			introspecter := gobinaries.NewIntrospecter(&cmdRunner, gobinariestest.GOBIN, slog.New(slog.DiscardHandler))
+
+			_, err := introspecter.Introspect(c.file)
+
+			assert.ErrorIs(t, err, gobinaries.ErrNotGoBinary)
+		})
+	}
+}
+
+// Without output, only a normal exit with status 1 (what `go version -m`
+// returns for a file without build info) means "not a Go binary". A go
+// command that could not start (e.g. too many open files), was killed by a
+// signal, or exited with another status says nothing about the file.
+func TestEmptyOutputIsNotGoBinaryOnlyOnExitStatus1(t *testing.T) {
+	cases := []struct {
+		name      string
+		err       error
+		wantNotGo bool
+	}{
+		{"exit status 1", &goclitest.ExitError{Code: 1}, true},
+		{"start failure", errors.New("fork/exec /usr/bin/go: too many open files"), false},
+		{"killed by a signal", &goclitest.ExitError{Code: -1}, false},
+		{"exit status 2", &goclitest.ExitError{Code: 2}, false},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			cmdRunner := goclitest.TestGoCmdRunner{Responses: []goclitest.MockResponse{{
+				Args:  []string{"version", "-m", filepath.Join(gobinariestest.GOBIN, "gofumpt")},
+				Error: c.err,
+			}}}
+			introspecter := gobinaries.NewIntrospecter(&cmdRunner, gobinariestest.GOBIN, slog.New(slog.DiscardHandler))
+
+			_, err := introspecter.Introspect("gofumpt")
+
+			require.ErrorIs(t, err, c.err)
+			assert.Equal(t, c.wantNotGo, errors.Is(err, gobinaries.ErrNotGoBinary))
+		})
+	}
+}
+
+func TestInspectionErrorWithoutOutputHasNoBlankLine(t *testing.T) {
+	cmdRunner := goclitest.TestGoCmdRunner{Responses: []goclitest.MockResponse{{
+		Args:  []string{"version", "-m", filepath.Join(gobinariestest.GOBIN, "gofumpt")},
+		Error: errors.New("exit status 1"),
+	}}}
+	introspecter := gobinaries.NewIntrospecter(&cmdRunner, gobinariestest.GOBIN, slog.New(slog.DiscardHandler))
+
+	_, err := introspecter.Introspect("gofumpt")
+
+	assert.NotContains(t, err.Error(), "\n")
+}
+
+// go version -m scans a directory recursively and prints every binary in it,
+// so a directory must be rejected before it is passed to go.
+func TestIntrospectRejectsNonRegularFiles(t *testing.T) {
+	gobin := t.TempDir()
+	require.NoError(t, os.Mkdir(filepath.Join(gobin, "subdir"), 0o755))
+	var ran []string
+	cmdRunner := goclitest.TestGoCmdRunner{OnRun: func(args []string) { ran = append(ran, strings.Join(args, " ")) }}
+	introspecter := gobinaries.NewIntrospecter(&cmdRunner, gobin, slog.New(slog.DiscardHandler))
+
+	_, err := introspecter.Introspect("subdir")
+
+	assert.ErrorIs(t, err, gobinaries.ErrNotRegularFile)
+	assert.NotErrorIs(t, err, gobinaries.ErrNotGoBinary)
+	assert.Empty(t, ran)
 }
 
 // go may print warnings on stderr even when it succeeds. They must not end up

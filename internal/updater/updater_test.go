@@ -38,6 +38,41 @@ func gobinMockResponse() goclitest.MockResponse {
 	}
 }
 
+func scriptMockResponse() goclitest.MockResponse {
+	return goclitest.MockResponse{
+		Args:   []string{"version", "-m", filepath.Join(gobinariestest.GOBIN, "script.sh")},
+		Output: "script.sh: could not read Go build info from script.sh: unrecognized file format",
+		Error:  &goclitest.ExitError{Code: 1},
+	}
+}
+
+// An unreadable binary: go version -m prints the path and the OS error.
+func brokenMockResponse() goclitest.MockResponse {
+	path := filepath.Join(gobinariestest.GOBIN, "broken")
+	return goclitest.MockResponse{
+		Args:   []string{"version", "-m", path},
+		Output: path + ": permission denied",
+		Error:  &goclitest.ExitError{Code: 1},
+	}
+}
+
+// go could not start: there is no output either, but the file may be fine.
+func startFailureMockResponse() goclitest.MockResponse {
+	return goclitest.MockResponse{
+		Args:  []string{"version", "-m", filepath.Join(gobinariestest.GOBIN, "unlucky")},
+		Error: errors.New("fork/exec /usr/bin/go: too many open files"),
+	}
+}
+
+// go version -m prints nothing for a non-executable file.
+func notesMockResponse() goclitest.MockResponse {
+	return goclitest.MockResponse{
+		Args:   []string{"version", "-m", filepath.Join(gobinariestest.GOBIN, "notes.txt")},
+		Output: "",
+		Error:  &goclitest.ExitError{Code: 1},
+	}
+}
+
 func TestUpdateAllFoundBinaries(t *testing.T) {
 	gofumptMockBinary := gobinariestest.GetGofumptMockBinary()
 	gofumptMockBinary.Binary.LatestVersion = "v0.4.0"
@@ -418,12 +453,13 @@ func TestIntrospectionErrorsPrintedAfterTable(t *testing.T) {
 		gobinMockResponse(),
 		gobinariestest.GetModuleInfoMockResponse(gofumpt),
 		gobinariestest.GetLatestVersionMockResponse(gofumpt.Binary),
+		brokenMockResponse(),
 	}}
 	colorsFactory := colors.NewFactory(false)
 
 	err := UpdateBinaries(slog.New(slog.DiscardHandler), Options{DryRun: true, Jobs: 4}, &output, &colorsFactory, &cmdRunner, &lister)
 
-	require.NoError(t, err) // Task 10 turns this into an error
+	assert.EqualError(t, err, "could not inspect 1 binary(ies)")
 	out := output.String()
 	tableRow := strings.Index(out, "gofumpt")
 	errorLine := strings.Index(out, "could not introspect binary broken")
@@ -596,6 +632,69 @@ func TestSingleJobInstallsInInputOrder(t *testing.T) {
 	}, installs)
 }
 
+func TestIntrospectionFailureExitCodes(t *testing.T) {
+	gofumpt := gobinariestest.GetGofumptMockBinary()
+	responses := []goclitest.MockResponse{
+		gobinMockResponse(),
+		gobinariestest.GetModuleInfoMockResponse(gofumpt),
+		gobinariestest.GetLatestVersionMockResponse(gofumpt.Binary),
+		scriptMockResponse(),
+		notesMockResponse(),
+		brokenMockResponse(),
+		startFailureMockResponse(),
+	}
+	cases := []struct {
+		name       string
+		listed     []string // GOBIN listing
+		requested  []string // CLI arguments
+		wantErr    string   // "" = success
+		wantOutput string   // substring
+	}{
+		{"non-Go file in GOBIN is skipped", []string{"script.sh", "gofumpt"}, nil, "", "Skipping script.sh: not a Go binary"},
+		{"non-executable file in GOBIN is skipped", []string{"notes.txt", "gofumpt"}, nil, "", "Skipping notes.txt: not a Go binary"},
+		{"requested non-Go file fails", nil, []string{"script.sh"}, "could not inspect 1 binary(ies)", "could not introspect binary script.sh"},
+		{"requested missing binary fails", nil, []string{"missing", "gofumpt"}, "could not inspect 1 binary(ies)", "could not introspect binary missing"},
+		{"other GOBIN failure fails", []string{"broken", "gofumpt"}, nil, "could not inspect 1 binary(ies)", "could not introspect binary broken"},
+		{"go failing to start fails", []string{"unlucky", "gofumpt"}, nil, "could not inspect 1 binary(ies)", "too many open files"},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			var output bytes.Buffer
+			lister := gobinariestest.TestSuccessDirectoryLister{Entries: c.listed}
+			cmdRunner := goclitest.TestGoCmdRunner{Responses: responses}
+			colorsFactory := colors.NewFactory(false)
+			options := Options{DryRun: true, Jobs: 4, BinariesToUpdate: c.requested}
+
+			err := UpdateBinaries(slog.New(slog.DiscardHandler), options, &output, &colorsFactory, &cmdRunner, &lister)
+
+			if c.wantErr == "" {
+				assert.NoError(t, err)
+			} else {
+				assert.EqualError(t, err, c.wantErr)
+			}
+			assert.Contains(t, output.String(), c.wantOutput)
+		})
+	}
+}
+
+func TestInspectAndInstallErrorsAreJoined(t *testing.T) {
+	gofumpt := gobinariestest.GetGofumptMockBinary()
+	gofumpt.Binary.LatestVersion = "v0.4.0"
+	var output bytes.Buffer
+	cmdRunner := goclitest.TestGoCmdRunner{Responses: []goclitest.MockResponse{
+		gobinMockResponse(),
+		gobinariestest.GetModuleInfoMockResponse(gofumpt),
+		gobinariestest.GetLatestVersionMockResponse(gofumpt.Binary),
+		updateMockResponse(gofumpt.Binary, "boom", errors.New("exit status 1")),
+	}}
+	colorsFactory := colors.NewFactory(false)
+	options := Options{Jobs: 4, BinariesToUpdate: []string{"missing", "gofumpt"}}
+
+	err := UpdateBinaries(slog.New(slog.DiscardHandler), options, &output, &colorsFactory, &cmdRunner, &gobinariestest.TestSuccessDirectoryLister{})
+
+	assert.EqualError(t, err, "could not inspect 1 binary(ies)\ncould not install 1 package(s)")
+}
+
 func TestDuplicateBinaryNamesAreUpdatedOnce(t *testing.T) {
 	gofumpt := gobinariestest.GetGofumptMockBinary()
 	shfmt := gobinariestest.GetShfmtMockBinary()
@@ -735,4 +834,20 @@ func TestExecutableName(t *testing.T) {
 	for pathURL, want := range cases {
 		assert.Equal(t, want, executableName(pathURL), pathURL)
 	}
+}
+
+func TestRequestedDirectoryFails(t *testing.T) {
+	gobin := t.TempDir()
+	require.NoError(t, os.Mkdir(filepath.Join(gobin, "subdir"), 0o755))
+	var output bytes.Buffer
+	cmdRunner := goclitest.TestGoCmdRunner{Responses: []goclitest.MockResponse{
+		{Args: []string{"env", "GOBIN"}, Output: gobin},
+	}}
+	colorsFactory := colors.NewFactory(false)
+	options := Options{DryRun: true, Jobs: 4, BinariesToUpdate: []string{"subdir"}}
+
+	err := UpdateBinaries(slog.New(slog.DiscardHandler), options, &output, &colorsFactory, &cmdRunner, &gobinariestest.TestSuccessDirectoryLister{})
+
+	assert.EqualError(t, err, "could not inspect 1 binary(ies)")
+	assert.Contains(t, output.String(), "is not a regular file")
 }

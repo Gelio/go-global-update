@@ -110,3 +110,10 @@ func GetModuleInfoMockResponse(gobin, binaryName, output string) MockResponse {
 		Output: output,
 	}
 }
+
+// ExitError mimics *exec.ExitError: the go command ran and exited with Code.
+type ExitError struct{ Code int }
+
+func (e *ExitError) Error() string { return fmt.Sprintf("exit status %d", e.Code) }
+
+func (e *ExitError) ExitCode() int { return e.Code }

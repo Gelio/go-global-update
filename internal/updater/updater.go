@@ -72,16 +72,40 @@ func UpdateBinaries(
 	}
 
 	introspectionResults := gobinaries.IntrospectBinaries(&introspecter, binaryNames)
-	err = printBinariesSummary(introspectionResults, out, colorsFactory, options.Verbose)
+	// Non-Go files found in GOBIN (for example scripts) are skipped, but a
+	// binary named on the command line must be inspectable.
+	skipNotGo := len(options.BinariesToUpdate) == 0
+	err = printBinariesSummary(introspectionResults, out, colorsFactory, options.Verbose, skipNotGo)
 	if err != nil {
 		return err
 	}
 
-	if !options.DryRun {
-		return updateBinaries(introspectionResults, &gobinCLI, out, colorsFactory, options)
+	var inspectErr error
+	if failed := countInspectionFailures(introspectionResults, skipNotGo); failed > 0 {
+		inspectErr = fmt.Errorf("could not inspect %d binary(ies)", failed)
 	}
 
-	return nil
+	var installErr error
+	if !options.DryRun {
+		installErr = updateBinaries(introspectionResults, &gobinCLI, out, colorsFactory, options)
+	}
+
+	return errors.Join(inspectErr, installErr)
+}
+
+func isSkippedNotGo(result gobinaries.IntrospectionResult, skipNotGo bool) bool {
+	return skipNotGo && errors.Is(result.Error, gobinaries.ErrNotGoBinary)
+}
+
+func countInspectionFailures(results []gobinaries.IntrospectionResult, skipNotGo bool) int {
+	failed := 0
+	for _, result := range results {
+		if result.Error != nil && !isSkippedNotGo(result, skipNotGo) {
+			failed++
+		}
+	}
+
+	return failed
 }
 
 func resolveBinaryNames(binariesToUpdate []string, lister gobinaries.DirectoryLister, gobin string) ([]string, error) {
@@ -110,15 +134,20 @@ func printBinariesSummary(
 	out io.Writer,
 	colorsFactory *colors.DecoratorFactory,
 	verbose bool,
+	skipNotGo bool,
 ) error {
 	tabWriter := tabwriter.NewWriter(out, 0, 0, 6, ' ', tabwriter.StripEscape)
 	fmt.Fprintln(tabWriter, "Binary\tCurrent version\tStatus")
 
-	var introspectionErrors []error
+	var notes []string
 
 	for _, result := range introspectionResults {
+		if isSkippedNotGo(result, skipNotGo) {
+			notes = append(notes, fmt.Sprintf("Skipping %s: %v", result.Name, gobinaries.ErrNotGoBinary))
+			continue
+		}
 		if result.Error != nil {
-			introspectionErrors = append(introspectionErrors, result.Error)
+			notes = append(notes, result.Error.Error())
 			continue
 		}
 
@@ -151,8 +180,8 @@ func printBinariesSummary(
 		return fmt.Errorf("could not print the binaries summary: %w", err)
 	}
 
-	for _, err := range introspectionErrors {
-		if _, writeErr := fmt.Fprintln(out, err); writeErr != nil {
+	for _, note := range notes {
+		if _, writeErr := fmt.Fprintln(out, note); writeErr != nil {
 			return fmt.Errorf("could not print the binaries summary: %w", writeErr)
 		}
 	}

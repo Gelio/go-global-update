@@ -2,6 +2,7 @@ package gocli
 
 import (
 	"bytes"
+	"errors"
 	"fmt"
 	"log/slog"
 	"os/exec"
@@ -23,6 +24,19 @@ type RealGoCmdRunner struct {
 	logger *slog.Logger
 	// dir is the working directory of the commands. Empty means the current one.
 	dir string
+}
+
+// ExitCode returns the exit status of a go command that ran and exited with
+// a non-zero status (*exec.ExitError). ok is false if the command failed to
+// start, for example because of too many open files. The code is -1 if the
+// command was killed by a signal.
+func ExitCode(err error) (code int, ok bool) {
+	var exitErr interface{ ExitCode() int }
+	if !errors.As(err, &exitErr) {
+		return 0, false
+	}
+
+	return exitErr.ExitCode(), true
 }
 
 func NewCmdRunner(logger *slog.Logger) RealGoCmdRunner {
