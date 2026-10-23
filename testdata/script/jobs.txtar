@@ -1,0 +1,3 @@
+# --jobs is validated before any go command runs.
+! exec go-global-update --jobs 0 --dry-run
+stderr '--jobs must be at least 1, got 0'

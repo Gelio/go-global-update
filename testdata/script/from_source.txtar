@@ -1,5 +1,8 @@
 # Binaries built or installed from a local checkout are reported and skipped
-# (E001). VCS stamping is disabled so the version is (devel).
+# (E001). Since Go 1.24, `go install` in a git checkout stamps a VCS-derived
+# version instead of (devel); VCS stamping is disabled on purpose to keep
+# covering the (devel) case (source archives, GOFLAGS=-buildvcs=false). The
+# stamped case is covered by from_source_vcs.txtar.
 cd src
 exec go install -buildvcs=false
 exec go build -buildvcs=false -o $GOBIN/built-binary$exe main.go

@@ -1,0 +1,7 @@
+# --version and -V print the version from the build info. Test binaries carry
+# no module version; TestVersionFlagFromBuildInfo checks a VCS-stamped build.
+exec go-global-update --version
+stdout '^go-global-update version \(devel\)$'
+! stderr .
+exec go-global-update -V
+stdout '^go-global-update version \(devel\)$'

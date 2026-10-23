@@ -1,0 +1,29 @@
+# Go 1.24+ stamps a VCS version (a pseudo-version here; +dirty when the tree
+# has uncommitted changes) into local installs;
+# they are still installed from source (E001) and must not be reinstalled.
+[!exec:git] skip 'needs git'
+env GIT_CONFIG_NOSYSTEM=1
+env GIT_AUTHOR_NAME=test GIT_AUTHOR_EMAIL=test@example.com GIT_COMMITTER_NAME=test GIT_COMMITTER_EMAIL=test@example.com
+cd src
+exec git init -q
+exec git add .
+exec git commit -q -m init
+exec go install -buildvcs=true
+cd $WORK
+exec go version -m $GOBIN/hello$exe
+stdout 'mod\s+example.com/hello\s+v0.0.0-'
+cp stdout before.txt
+exec go-global-update --force hello$exe
+stdout 'binary was installed from source'
+stdout 'known problem E001'
+exec go version -m $GOBIN/hello$exe
+cmp stdout before.txt
+
+-- src/go.mod --
+module example.com/hello
+
+go 1.22
+-- src/main.go --
+package main
+
+func main() {}
