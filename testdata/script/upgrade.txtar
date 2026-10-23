@@ -1,0 +1,30 @@
+# Every binary behind the latest version is upgraded in one run.
+exec go install example.com/hello@v1.0.0
+exec go install example.com/greet@v1.0.0
+exec go-global-update
+[!windows] cmp stdout want-stdout.txt
+stdout 'greet(\.exe)?\s+v1.0.0\s+can upgrade to v1.2.0'
+stdout 'hello(\.exe)?\s+v1.0.0\s+can upgrade to v1.1.0'
+stdout -count=2 ' ... ✅'
+exec go version -m $GOBIN/hello$exe
+stdout 'mod\s+example.com/hello\s+v1.1.0\s'
+exec go version -m $GOBIN/greet$exe
+stdout 'mod\s+example.com/greet\s+v1.2.0\s'
+
+# Only the local proxy is configured: nothing falls through to the network.
+exec go env GOPROXY
+stdout '^http://127\.0\.0\.1:[0-9]+/mod$'
+exec go env GOFLAGS GOPRIVATE GONOPROXY GONOSUMDB GOINSECURE
+! stdout .
+! exec go list -m golang.org/x/mod@latest
+stderr '404 Not Found'
+
+-- want-stdout.txt --
+Binary      Current version      Status
+greet       v1.0.0               can upgrade to v1.2.0
+hello       v1.0.0               can upgrade to v1.1.0
+
+Upgrading greet to v1.2.0 ... ✅
+
+Upgrading hello to v1.1.0 ... ✅
+
