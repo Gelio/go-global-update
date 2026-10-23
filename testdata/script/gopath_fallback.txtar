@@ -1,0 +1,16 @@
+# Without GOBIN, binaries live in $GOPATH/bin.
+env GOBIN=
+! exec go-global-update --dry-run
+stderr 'could not list GOBIN \(.*\.gopath[/\\]bin\) entries'
+mkdir $GOPATH/bin
+exec go install example.com/hello@v1.0.0
+exec go-global-update --dry-run
+stdout 'hello(\.exe)?\s+v1.0.0\s+can upgrade to v1.1.0'
+
+# With a GOPATH list, `go install` and go-global-update use the first entry.
+env GOPATH=$WORK${/}gp1${:}$WORK${/}gp2
+exec go install example.com/greet@v1.0.0
+exists $WORK/gp1/bin/greet$exe
+exec go-global-update --dry-run
+stdout 'greet(\.exe)?\s+v1.0.0\s+can upgrade to v1.2.0'
+! stdout 'hello'
