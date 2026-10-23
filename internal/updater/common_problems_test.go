@@ -63,6 +63,11 @@ go install: github.com/wagoodman/dive@latest (in github.com/wagoodman/dive@v0.10
 			expectedProblemNames: []string{"E004"},
 		},
 		{
+			name:                 "E005 latest version requires a newer Go",
+			goInstallOutput:      `go: mvdan.cc/gofumpt@latest: mvdan.cc/gofumpt@v0.12.0 requires go >= 1.26.0 (running go 1.23.0; GOTOOLCHAIN=local)`,
+			expectedProblemNames: []string{"E005"},
+		},
+		{
 			name: "malformed module path command-line-arguments",
 			goInstallOutput: `
 go install: command-line-arguments@latest: malformed module path "command-line-arguments": missing dot in first path element

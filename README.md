@@ -32,7 +32,9 @@ With the default `GOTOOLCHAIN=auto`, an older Go (1.21 or newer) downloads Go
 when the module proxy is unreachable. With `GOTOOLCHAIN=local` and an older Go,
 the install fails with an error like
 `go.mod requires go >= 1.26.0 (running go 1.25.x; GOTOOLCHAIN=local)`; upgrade
-Go or unset `GOTOOLCHAIN=local` to fix it.
+Go or unset `GOTOOLCHAIN=local` to fix it (see
+[E005](./TROUBLESHOOTING.md#e005---module-requires-a-newer-go-version) for the
+same problem with the binaries it updates).
 
 ## Installation
 

@@ -198,6 +198,36 @@ Skipping upgrading vcs-stamped
     for more information.`), strings.TrimSpace(output.String()))
 }
 
+func TestReportNewerGoRequired(t *testing.T) {
+	gofumpt := gobinariestest.GetGofumptMockBinary()
+	gofumpt.Binary.LatestVersion = "v0.4.0"
+	installOutput := "go: mvdan.cc/gofumpt@v0.4.0 requires go >= 1.99.0 (running go 1.26.0; GOTOOLCHAIN=local)"
+	var output bytes.Buffer
+	lister := gobinariestest.TestSuccessDirectoryLister{Entries: []string{gofumpt.Binary.Name}}
+	cmdRunner := goclitest.TestGoCmdRunner{Responses: []goclitest.MockResponse{
+		gobinMockResponse(),
+		gobinariestest.GetModuleInfoMockResponse(gofumpt),
+		gobinariestest.GetLatestVersionMockResponse(gofumpt.Binary),
+		updateMockResponse(gofumpt.Binary, installOutput, errors.New("exit status 1")),
+	}}
+	colorsFactory := colors.NewFactory(false)
+
+	err := UpdateBinaries(slog.New(slog.DiscardHandler), Options{Jobs: 4}, &output, &colorsFactory, &cmdRunner, &lister)
+
+	assert.EqualError(t, err, "could not install 1 package(s)")
+	assert.Equal(t, strings.TrimSpace(`
+Binary       Current version      Status
+gofumpt      v0.3.0               can upgrade to v0.4.0
+
+Upgrading gofumpt to v0.4.0 ... ❌
+    Could not install package
+go: mvdan.cc/gofumpt@v0.4.0 requires go >= 1.99.0 (running go 1.26.0; GOTOOLCHAIN=local)
+    Go 1.99.0 or newer is required (running go 1.26.0). Upgrade Go, or set GOTOOLCHAIN=auto to let the go command download it.
+    This seems like a known problem E005.
+    See https://github.com/Gelio/go-global-update/blob/main/TROUBLESHOOTING.md#e005---module-requires-a-newer-go-version
+    for more information.`), strings.TrimSpace(output.String()))
+}
+
 func TestForceReinstallingBinaries(t *testing.T) {
 	gofumptMockBinary := gobinariestest.GetGofumptMockBinary()
 	shfmtMockBinary := gobinariestest.GetShfmtMockBinary()

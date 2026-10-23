@@ -14,6 +14,11 @@
   as a renamed copy, are installed one after another, and a binary named twice
   on the command line is updated once
 
+- Report E005 with a hint when the latest version of a binary needs a newer Go
+  than the installed one and `GOTOOLCHAIN=local` prevents downloading it
+  (reported by [@reneleonhardt](https://github.com/reneleonhardt) in
+  <https://github.com/Gelio/go-global-update/pull/32>)
+
 ### Bug Fixes
 
 - Detect binaries built from a git checkout with Go 1.24+ (VCS-stamped versions

@@ -302,6 +302,9 @@ func updateBinaries(
 			fmt.Fprintln(out, upgradeOutput)
 
 			for _, problem := range FindCommonUpdateProblems(upgradeOutput) {
+				if hint := problem.Hint(upgradeOutput); hint != "" {
+					fmt.Fprintf(out, "    %s\n", hint)
+				}
 				fmt.Fprintf(out, "%s\n", problem.String(colorsFactory))
 			}
 		}
