@@ -1,0 +1,19 @@
+# --dry-run lists upgrades without installing anything.
+exec go install example.com/hello@v1.0.0
+exec go install example.com/greet@v1.0.0
+exec go-global-update --dry-run
+stdout 'greet(\.exe)?\s+v1.0.0\s+can upgrade to v1.2.0'
+stdout 'hello(\.exe)?\s+v1.0.0\s+can upgrade to v1.1.0'
+! stdout 'Upgrading'
+exec go version -m $GOBIN/hello$exe
+stdout 'mod\s+example.com/hello\s+v1.0.0\s'
+exec go version -m $GOBIN/greet$exe
+stdout 'mod\s+example.com/greet\s+v1.0.0\s'
+
+# -n is the short form.
+exec go-global-update -n
+! stdout 'Upgrading'
+
+# Reinstalling nothing makes no sense, so the combination is rejected.
+! exec go-global-update --dry-run --force
+stderr '--dry-run and --force options cannot be used together'

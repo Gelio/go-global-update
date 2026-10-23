@@ -1,0 +1,7 @@
+# --force reinstalls binaries that are already up to date.
+exec go install example.com/hello@v1.1.0
+exec go-global-update --force --debug
+stdout 'hello(\.exe)?\s+v1.1.0\s+up-to-date'
+stdout 'Force-reinstalling hello(\.exe)? v1.1.0 ... ✅'
+stderr -count=1 'args="\[install example.com/hello@v1.1.0\]"'
+stderr -count=1 'args="\[install '
