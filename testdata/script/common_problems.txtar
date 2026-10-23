@@ -1,0 +1,12 @@
+# Known `go install` failures are reported with their troubleshooting code.
+# The fixtures' v1.1.0 releases break in the documented ways.
+exec go install example.com/moved/cmd/moved@v1.0.0
+exec go install example.com/renamed@v1.0.0
+exec go install example.com/replaced@v1.0.0
+! exec go-global-update
+stdout -count=3 'Could not install package'
+stdout 'does not contain package example.com/moved/cmd/moved'
+stdout 'known problem E002'
+stdout 'known problem E003'
+stdout 'known problem E004'
+stderr 'could not install 3 package\(s\)'

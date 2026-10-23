@@ -1,0 +1,32 @@
+# Binaries built or installed from a local checkout are reported and skipped
+# (E001). VCS stamping is disabled so the version is (devel).
+cd src
+exec go install -buildvcs=false
+exec go build -buildvcs=false -o $GOBIN/built-binary$exe main.go
+cd $WORK
+exec go-global-update
+stdout 'built-binary(\.exe)?\s+\(devel\)\s+cannot upgrade'
+stdout 'hello(\.exe)?\s+\(devel\)\s+can upgrade to v1.1.0'
+stdout 'The binary was built from source'
+stdout 'The binary was installed from source'
+stdout 'go install example.com/hello@latest'
+stdout -count=2 'known problem E001'
+exec go version -m $GOBIN/hello$exe
+stdout 'mod\s+example.com/hello\s+\(devel\)'
+
+# Naming the go-build binary explicitly also skips it and leaves it alone
+# (`go build main.go` records no mod line, hence no (devel) to check).
+exec go-global-update built-binary$exe
+stdout 'built-binary(\.exe)?\s+\(devel\)\s+cannot upgrade'
+exec go version -m $GOBIN/built-binary$exe
+stdout 'path\s+command-line-arguments'
+! stdout 'mod\s'
+
+-- src/go.mod --
+module example.com/hello
+
+go 1.22
+-- src/main.go --
+package main
+
+func main() {}

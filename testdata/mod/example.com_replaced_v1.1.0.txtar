@@ -1,0 +1,10 @@
+-- go.mod --
+module example.com/replaced
+
+go 1.22
+
+replace example.com/hello => example.com/hello v1.0.0
+-- main.go --
+package main
+
+func main() {}
