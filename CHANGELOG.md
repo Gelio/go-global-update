@@ -27,6 +27,9 @@
 - Run tests with `-race`, scan for vulnerabilities with `govulncheck`, and lint
   with `golangci-lint` v2 instead of checking formatting with `gofumpt`
 
+- Auto-merge minor and patch Dependabot updates once CI passes
+  <https://github.com/Gelio/go-global-update/issues/34>
+
 ## v0.2.5 (2024-09-13)
 
 ### Added

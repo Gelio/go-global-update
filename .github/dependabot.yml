@@ -2,6 +2,9 @@ version: 2
 updates:
   - package-ecosystem: github-actions
     directory: /
+    commit-message:
+      prefix: chore
+      include: scope
     schedule:
       interval: weekly
     cooldown:
@@ -13,10 +16,31 @@ updates:
         update-types:
           - minor
           - patch
+  # Dependencies of the built binary: a patch release ships the update
   - package-ecosystem: gomod
-    directories:
-      - /
-      - /tools
+    directory: /
+    commit-message:
+      prefix: fix
+      include: scope
+    schedule:
+      interval: weekly
+    cooldown:
+      default-days: 7
+      semver-minor-days: 14
+      semver-major-days: 28
+    groups:
+      go:
+        patterns:
+          - "*"
+        update-types:
+          - minor
+          - patch
+  # Development tools only, invisible to users
+  - package-ecosystem: gomod
+    directory: /tools
+    commit-message:
+      prefix: chore
+      include: scope
     schedule:
       interval: weekly
     cooldown:
@@ -32,6 +56,9 @@ updates:
           - patch
   - package-ecosystem: npm
     directory: /
+    commit-message:
+      prefix: chore
+      include: scope
     schedule:
       interval: weekly
     cooldown:
