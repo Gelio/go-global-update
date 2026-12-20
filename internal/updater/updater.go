@@ -30,6 +30,14 @@ type Options struct {
 	Jobs int
 }
 
+// plannedInstall is a binary to install. reportIndex is its index in the
+// introspection results.
+type plannedInstall struct {
+	binary        gobinaries.GoBinary
+	targetVersion string
+	reportIndex   int
+}
+
 type installResult struct {
 	output string
 	err    error
@@ -197,62 +205,69 @@ func updateBinaries(
 	options Options,
 ) error {
 	var upgradeErrors []error
-	var binariesToUpdate []gobinaries.GoBinary
+	var binariesToUpdate []plannedInstall
 
 	fmt.Fprintln(out)
 
 	binaryNameFormatter := colorsFactory.NewDecorator(color.FgCyan)
 	faintFormatter := colorsFactory.NewDecorator(color.Faint)
 
-	for _, result := range introspectionResults {
+	for i, result := range introspectionResults {
 		if result.Error != nil {
 			continue
 		}
 		binary := result.Binary
-		status := binary.UpgradeStatus()
+		plan := planUpdate(binary, options.ForceReinstall)
 
-		if binary.BuiltFromSource() &&
-			(status == gobinaries.StatusCanUpgrade || status == gobinaries.StatusUnknown || options.ForceReinstall) {
-			// Binaries built with `go build` have an unknown latest version, but
-			// they are still reported as "upgrading" like before.
-			verb := "upgrading"
-			if status == gobinaries.StatusUpToDate || status == gobinaries.StatusAhead {
-				verb = "reinstalling"
-			}
-			fmt.Fprintf(out, "Skipping %s %s\n    ", verb, binaryNameFormatter(binary.Name))
-			if binary.BuiltWithGoBuild() {
-				fmt.Fprintf(out, "The binary was built from source (probably using \"%s\") and the binary path is unknown.\n",
-					faintFormatter("go build"))
-			} else {
-				fmt.Fprintf(out, "The binary was installed from source (probably using \"%s\" in the cloned repository).\n",
-					faintFormatter("go install"))
-			}
-			pathURL := binary.PathURL
-			if binary.BuiltWithGoBuild() {
-				// NOTE: binaries built with `go build` have `command-line-arguments`
-				// as their `path` which would not make sense in help message.
-				pathURL = "repositoryPath"
-			}
-
-			fmt.Fprintf(out, "    Install the binary using \"%s\" instead.\n",
-				faintFormatter(fmt.Sprintf("go install %s@latest", pathURL)))
-			fmt.Fprintf(out, "%s\n\n", binaryBuiltFromSourceProblem.String(colorsFactory))
+		switch plan.action {
+		case ActionNone:
 			continue
-		}
 
-		if status != gobinaries.StatusCanUpgrade && !options.ForceReinstall {
-			continue
-		}
+		case ActionUpgrade, ActionReinstall:
+			binariesToUpdate = append(binariesToUpdate, plannedInstall{
+				binary:        binary,
+				targetVersion: plan.targetVersion,
+				reportIndex:   i,
+			})
 
-		if status == gobinaries.StatusAhead {
-			fmt.Fprintf(out, "Skipping reinstalling %s\n", binaryNameFormatter(binary.Name))
-			fmt.Fprintf(out, "    The installed version %s is newer than the latest version %s.\n",
-				binary.Version, binary.LatestVersion)
-			fmt.Fprintf(out, "    Reinstalling it would downgrade it.\n\n")
-			continue
-		}
+		case ActionSkip:
+			switch plan.skipReason {
+			case SkipBuiltFromSource:
+				status := binary.UpgradeStatus()
+				verb := "upgrading"
+				if status == gobinaries.StatusUpToDate || status == gobinaries.StatusAhead {
+					verb = "reinstalling"
+				}
+				fmt.Fprintf(out, "Skipping %s %s\n    ", verb, binaryNameFormatter(binary.Name))
+				if binary.BuiltWithGoBuild() {
+					fmt.Fprintf(out, "The binary was built from source (probably using \"%s\") and the binary path is unknown.\n",
+						faintFormatter("go build"))
+				} else {
+					fmt.Fprintf(out, "The binary was installed from source (probably using \"%s\" in the cloned repository).\n",
+						faintFormatter("go install"))
+				}
+				pathURL := binary.PathURL
+				if binary.BuiltWithGoBuild() {
+					// NOTE: binaries built with `go build` have `command-line-arguments`
+					// as their `path` which would not make sense in help message.
+					pathURL = "repositoryPath"
+				}
 
-		binariesToUpdate = append(binariesToUpdate, binary)
+				fmt.Fprintf(out, "    Install the binary using \"%s\" instead.\n",
+					faintFormatter(fmt.Sprintf("go install %s@latest", pathURL)))
+				fmt.Fprintf(out, "%s\n\n", binaryBuiltFromSourceProblem.String(colorsFactory))
+
+			case SkipNewerThanLatest:
+				fmt.Fprintf(out, "Skipping reinstalling %s\n", binaryNameFormatter(binary.Name))
+				fmt.Fprintf(out, "    The installed version %s is newer than the latest version %s.\n",
+					binary.Version, binary.LatestVersion)
+				fmt.Fprintf(out, "    Reinstalling it would downgrade it.\n\n")
+
+			case SkipUnknownLatestVersion:
+				fmt.Fprintf(out, "Skipping reinstalling %s\n", binaryNameFormatter(binary.Name))
+				fmt.Fprintf(out, "    The latest version of %s is unknown.\n\n", binary.Name)
+			}
+		}
 	}
 
 	if len(binariesToUpdate) == 0 {
@@ -268,8 +283,8 @@ func updateBinaries(
 	// filesystems usually are, and serialising a few more installs is harmless.
 	var groups [][]int
 	groupOf := map[string]int{}
-	for i, b := range binariesToUpdate {
-		name := strings.ToLower(executableName(b.PathURL))
+	for i, p := range binariesToUpdate {
+		name := strings.ToLower(executableName(p.binary.PathURL))
 		g, ok := groupOf[name]
 		if !ok {
 			g = len(groups)
@@ -296,15 +311,16 @@ func updateBinaries(
 		go func() {
 			for group := range queue {
 				for _, i := range group {
-					b := binariesToUpdate[i]
-					output, err := goCLI.UpgradePackage(b.PathURL, b.LatestVersion, b.BuildTags)
+					p := binariesToUpdate[i]
+					output, err := goCLI.UpgradePackage(p.binary.PathURL, p.targetVersion, p.binary.BuildTags)
 					done[i] <- installResult{output, err}
 				}
 			}
 		}()
 	}
 
-	for i, binary := range binariesToUpdate {
+	for i, p := range binariesToUpdate {
+		binary := p.binary
 		var buildTagsInfo string
 		if len(binary.BuildTags) > 0 {
 			buildTagsInfo = fmt.Sprintf(" (build tags: %s)", faintFormatter(strings.Join(binary.BuildTags, ",")))
@@ -312,10 +328,10 @@ func updateBinaries(
 
 		if binary.UpgradePossible() {
 			fmt.Fprintf(out, "Upgrading %s to %s%s ... ", binaryNameFormatter(binary.Name),
-				latestVersionFormatter(binary.LatestVersion), buildTagsInfo)
+				latestVersionFormatter(p.targetVersion), buildTagsInfo)
 		} else {
 			fmt.Fprintf(out, "Force-reinstalling %s %s%s ... ", binaryNameFormatter(binary.Name),
-				latestVersionFormatter(binary.LatestVersion), buildTagsInfo)
+				latestVersionFormatter(p.targetVersion), buildTagsInfo)
 		}
 		result := <-done[i]
 		upgradeOutput, err := result.output, result.err

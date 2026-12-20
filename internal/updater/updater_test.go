@@ -524,6 +524,38 @@ Skipping reinstalling gofumpt
 	}
 }
 
+func TestForceWithUnknownLatestVersionSkips(t *testing.T) {
+	gofumpt := gobinariestest.GetGofumptMockBinary()
+	gofumpt.Binary.LatestVersion = ""
+	var installs atomic.Int32
+	var output bytes.Buffer
+	lister := gobinariestest.TestSuccessDirectoryLister{Entries: []string{gofumpt.Binary.Name}}
+	cmdRunner := goclitest.TestGoCmdRunner{
+		Responses: []goclitest.MockResponse{
+			gobinMockResponse(),
+			gobinariestest.GetModuleInfoMockResponse(gofumpt),
+			gobinariestest.GetLatestVersionMockResponse(gofumpt.Binary),
+		},
+		OnRun: func(args []string) {
+			if args[0] == "install" {
+				installs.Add(1)
+			}
+		},
+	}
+	colorsFactory := colors.NewFactory(false)
+
+	err := UpdateBinaries(slog.New(slog.DiscardHandler), Options{ForceReinstall: true, Jobs: 4}, &output, &colorsFactory, &cmdRunner, &lister)
+
+	require.NoError(t, err)
+	assert.Equal(t, int32(0), installs.Load())
+	assert.Equal(t, strings.TrimSpace(`
+Binary       Current version      Status
+gofumpt      v0.3.0               cannot upgrade
+
+Skipping reinstalling gofumpt
+    The latest version of gofumpt is unknown.`), strings.TrimSpace(output.String()))
+}
+
 // threeBinaries: gofumpt and third succeed, shfmt fails with output "boom".
 func threeBinaries() (gofumpt, shfmt, third gobinariestest.MockBinary, responses []goclitest.MockResponse) {
 	gofumpt = gobinariestest.GetGofumptMockBinary()

@@ -1,6 +1,9 @@
 package gocli
 
-import "strings"
+import (
+	"errors"
+	"strings"
+)
 
 func New(cmdRunner GoCmdRunner) GoCLI {
 	return GoCLI{
@@ -20,6 +23,11 @@ func (cli *GoCLI) GetEnvVar(name string) (string, error) {
 // exact version they compared against, not "latest": the module's latest
 // version may change in between (e.g. a retraction) and could downgrade it.
 func (cli *GoCLI) UpgradePackage(name, version string, buildTags []string) (string, error) {
+	if version == "" {
+		// `go install pkg@` is never valid.
+		return "", errors.New("cannot install " + name + " without a version")
+	}
+
 	args := []string{"install"}
 
 	if len(buildTags) > 0 {

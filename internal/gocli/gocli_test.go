@@ -60,6 +60,17 @@ func TestUpgradePackage(t *testing.T) {
 	}
 }
 
+func TestUpgradePackageRejectsEmptyVersion(t *testing.T) {
+	runs := 0
+	runner := goclitest.TestGoCmdRunner{OnRun: func([]string) { runs++ }}
+	cli := gocli.New(&runner)
+
+	_, err := cli.UpgradePackage("example.com/hello", "", nil)
+
+	require.Error(t, err)
+	assert.Equal(t, 0, runs, "no go command should run")
+}
+
 func TestRealGoCmdRunner(t *testing.T) {
 	t.Run("success", func(t *testing.T) {
 		var logs bytes.Buffer
