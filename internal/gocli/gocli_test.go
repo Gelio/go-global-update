@@ -100,3 +100,26 @@ func TestRealGoCmdRunner(t *testing.T) {
 		assert.Contains(t, logs.String(), "error=")
 	})
 }
+
+func TestGetEnvVarsEffectivePrivacy(t *testing.T) {
+	t.Setenv("GOENV", "off")
+	t.Setenv("GOPRIVATE", "example.com/tool/v2")
+	t.Setenv("GONOPROXY", "")
+	t.Setenv("GONOSUMDB", "")
+	runner := gocli.NewCmdRunner(slog.New(slog.DiscardHandler))
+	cli := gocli.New(&runner)
+
+	got, err := cli.GetEnvVars("GOPRIVATE", "GONOPROXY", "GONOSUMDB")
+	require.NoError(t, err)
+	assert.Equal(t, map[string]string{
+		"GOPRIVATE": "example.com/tool/v2",
+		"GONOPROXY": "example.com/tool/v2",
+		"GONOSUMDB": "example.com/tool/v2",
+	}, got)
+
+	t.Setenv("GONOPROXY", "none")
+	got, err = cli.GetEnvVars("GOPRIVATE", "GONOPROXY", "GONOSUMDB")
+	require.NoError(t, err)
+	assert.Equal(t, "none", got["GONOPROXY"])
+	assert.Equal(t, "example.com/tool/v2", got["GONOSUMDB"])
+}

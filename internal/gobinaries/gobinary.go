@@ -22,6 +22,10 @@ type GoBinary struct {
 	//
 	// When updating a binary, the same build tags should be used.
 	BuildTags []string
+
+	// NewerMajor is the latest newer major version of the module, nil when
+	// it was not checked (see FindNewerMajor).
+	NewerMajor *NewerMajor
 }
 
 // UpgradeStatus compares the installed version with the latest one.

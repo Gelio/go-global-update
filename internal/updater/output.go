@@ -79,6 +79,11 @@ func (f OutputFormat) IsMachine() bool {
 	return f.kind != outputTable && f.kind != outputWide
 }
 
+// showsNewerMajor reports whether the format shows the newer major versions.
+func (f OutputFormat) showsNewerMajor() bool {
+	return f.kind == outputWide || f.kind == outputJSON || f.kind == outputTemplate
+}
+
 // checkTemplateReferences fails if a {{template "name"}} action refers to a
 // template that is not defined, which text/template reports only when the
 // template runs, after the installs.
@@ -137,11 +142,12 @@ type summaryPrinter interface {
 }
 
 // newSummaryPrinter returns the printer of the format. Machine formats print
-// notes to errOut.
+// notes to errOut. newerMajor adds the Newer major column to the wide table.
 func newSummaryPrinter(
 	format OutputFormat,
 	out, errOut io.Writer,
 	colorsFactory *colors.DecoratorFactory,
+	newerMajor bool,
 ) summaryPrinter {
 	switch format.kind {
 	case outputName:
@@ -149,23 +155,29 @@ func newSummaryPrinter(
 	case outputJSON, outputTemplate:
 		return &notesPrinter{errOut: errOut}
 	default:
-		return &tablePrinter{out: out, colors: colorsFactory, wide: format.kind == outputWide}
+		wide := format.kind == outputWide
+		return &tablePrinter{out: out, colors: colorsFactory, wide: wide, newerMajor: wide && newerMajor}
 	}
 }
 
 // tablePrinter prints the table, followed by notes about skipped binaries and
-// inspection errors. wide adds the Module column.
+// inspection errors. wide adds the Module column, and newerMajor the Newer
+// major column.
 type tablePrinter struct {
-	out    io.Writer
-	colors *colors.DecoratorFactory
-	wide   bool
+	out        io.Writer
+	colors     *colors.DecoratorFactory
+	wide       bool
+	newerMajor bool
 }
 
 func (p *tablePrinter) print(results []gobinaries.IntrospectionResult, skipNotGo bool) error {
 	tabWriter := tabwriter.NewWriter(p.out, 0, 0, 6, ' ', tabwriter.StripEscape)
-	if p.wide {
+	switch {
+	case p.newerMajor:
+		fmt.Fprintln(tabWriter, "Binary\tModule\tCurrent version\tNewer major\tStatus")
+	case p.wide:
 		fmt.Fprintln(tabWriter, "Binary\tModule\tCurrent version\tStatus")
-	} else {
+	default:
 		fmt.Fprintln(tabWriter, "Binary\tCurrent version\tStatus")
 	}
 
@@ -194,13 +206,17 @@ func (p *tablePrinter) print(results []gobinaries.IntrospectionResult, skipNotGo
 		// column widths can be mismatched due to color codes used only in some
 		// rows.
 		// @see https://stackoverflow.com/questions/35398497/how-do-i-get-colors-to-work-with-golang-tabwriter
-		if p.wide {
-			module := binary.ModuleURL
-			if module == "" {
-				module = "-"
-			}
+		module := binary.ModuleURL
+		if module == "" {
+			module = "-"
+		}
+		switch {
+		case p.newerMajor:
+			fmt.Fprintf(tabWriter, "%s\t%s\t%s\t%s\t%s\n", binary.Name, module, binary.Version,
+				newerMajorCell(binary.NewerMajor), latestVersionInfo)
+		case p.wide:
 			fmt.Fprintf(tabWriter, "%s\t%s\t%s\t%s\n", binary.Name, module, binary.Version, latestVersionInfo)
-		} else {
+		default:
 			fmt.Fprintf(tabWriter, "%s\t%s\t%s\n", binary.Name, binary.Version, latestVersionInfo)
 		}
 	}
@@ -210,6 +226,25 @@ func (p *tablePrinter) print(results []gobinaries.IntrospectionResult, skipNotGo
 	}
 
 	return printNotes(p.out, notes)
+}
+
+// newerMajorCell is the Newer major column of a binary: the version of the
+// newer major, followed by "?" when the next major could not be looked up,
+// "unknown" when the check failed, and "-" when there is none or it was not
+// checked.
+func newerMajorCell(m *gobinaries.NewerMajor) string {
+	switch {
+	case m == nil:
+		return "-"
+	case m.Status == gobinaries.NewerMajorAvailable && m.Err != nil:
+		return m.Version + "?"
+	case m.Status == gobinaries.NewerMajorAvailable:
+		return m.Version
+	case m.Status == gobinaries.NewerMajorUnknown:
+		return "unknown"
+	default:
+		return "-"
+	}
 }
 
 // namePrinter prints the name of every binary the table would show, one per

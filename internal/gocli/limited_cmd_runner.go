@@ -1,6 +1,9 @@
 package gocli
 
-import "fmt"
+import (
+	"fmt"
+	"time"
+)
 
 // LimitedCmdRunner runs at most a fixed number of go commands at the same time.
 // Runners derived with WithDir share the same limit.
@@ -36,4 +39,15 @@ func (r *LimitedCmdRunner) RunGoCommandStdout(args ...string) (string, error) {
 // WithDir returns a runner for dir that shares this runner's slots.
 func (r *LimitedCmdRunner) WithDir(dir string) GoCmdRunner {
 	return &LimitedCmdRunner{inner: r.inner.WithDir(dir), slots: r.slots}
+}
+
+// WithEnv returns a runner with env that shares this runner's slots.
+func (r *LimitedCmdRunner) WithEnv(env ...string) GoCmdRunner {
+	return &LimitedCmdRunner{inner: r.inner.WithEnv(env...), slots: r.slots}
+}
+
+// WithTimeout returns a runner with the timeout that shares this runner's
+// slots. The timeout starts once a command has a slot.
+func (r *LimitedCmdRunner) WithTimeout(timeout time.Duration) GoCmdRunner {
+	return &LimitedCmdRunner{inner: r.inner.WithTimeout(timeout), slots: r.slots}
 }

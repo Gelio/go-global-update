@@ -16,7 +16,14 @@
       "action": "none",
       "skipReason": "",
       "problems": [],
-      "install": null
+      "install": null,
+      "newerMajor": {
+        "status": "none",
+        "module": "",
+        "package": "",
+        "version": "",
+        "error": ""
+      }
     },
     {
       "name": "gofumpt-old",
@@ -31,7 +38,14 @@
       "action": "upgrade",
       "skipReason": "",
       "problems": [],
-      "install": null
+      "install": null,
+      "newerMajor": {
+        "status": "none",
+        "module": "",
+        "package": "",
+        "version": "",
+        "error": ""
+      }
     },
     {
       "name": "shfmt",
@@ -46,7 +60,14 @@
       "action": "upgrade",
       "skipReason": "",
       "problems": [],
-      "install": null
+      "install": null,
+      "newerMajor": {
+        "status": "available",
+        "module": "mvdan.cc/sh/v4",
+        "package": "mvdan.cc/sh/v4/cmd/shfmt",
+        "version": "v4.0.0",
+        "error": ""
+      }
     },
     {
       "name": "gopls",
@@ -61,7 +82,14 @@
       "action": "none",
       "skipReason": "",
       "problems": [],
-      "install": null
+      "install": null,
+      "newerMajor": {
+        "status": "none",
+        "module": "",
+        "package": "",
+        "version": "",
+        "error": ""
+      }
     },
     {
       "name": "odd",
@@ -76,7 +104,14 @@
       "action": "none",
       "skipReason": "",
       "problems": [],
-      "install": null
+      "install": null,
+      "newerMajor": {
+        "status": "unknown",
+        "module": "",
+        "package": "",
+        "version": "",
+        "error": "could not look up example.com/odd/v2@latest: exit status 1\ngo: module example.com/odd/v2: Get \"https://proxy.golang.org/example.com/odd/v2/@v/list\": dial tcp: i/o timeout"
+      }
     },
     {
       "name": "built",
@@ -97,7 +132,8 @@
           "hint": ""
         }
       ],
-      "install": null
+      "install": null,
+      "newerMajor": null
     },
     {
       "name": "vcs",
@@ -118,7 +154,14 @@
           "hint": ""
         }
       ],
-      "install": null
+      "install": null,
+      "newerMajor": {
+        "status": "none",
+        "module": "",
+        "package": "",
+        "version": "",
+        "error": ""
+      }
     },
     {
       "name": "tagged",
@@ -136,7 +179,14 @@
       "action": "upgrade",
       "skipReason": "",
       "problems": [],
-      "install": null
+      "install": null,
+      "newerMajor": {
+        "status": "available",
+        "module": "example.com/tagged/v2",
+        "package": "example.com/tagged/v2/cmd/tagged",
+        "version": "v2.1.0",
+        "error": ""
+      }
     },
     {
       "name": "newgo",
@@ -151,7 +201,14 @@
       "action": "upgrade",
       "skipReason": "",
       "problems": [],
-      "install": null
+      "install": null,
+      "newerMajor": {
+        "status": "none",
+        "module": "",
+        "package": "",
+        "version": "",
+        "error": ""
+      }
     }
   ],
   "errors": [

@@ -37,10 +37,15 @@ func TestReportSchema(t *testing.T) {
 		{Name: "shfmt", Binary: gobinaries.GoBinary{
 			Name: "shfmt", Path: "/gobin/shfmt", PathURL: "mvdan.cc/sh/v3/cmd/shfmt", ModuleURL: "mvdan.cc/sh/v3",
 			Version: "v3.4.2", LatestVersion: "v3.4.3", BuildTags: []string{"a"},
+			NewerMajor: &gobinaries.NewerMajor{
+				Status: gobinaries.NewerMajorAvailable, Module: "mvdan.cc/sh/v4", Package: "mvdan.cc/sh/v4/cmd/shfmt",
+				Version: "v4.0.0", Err: errors.New("could not look up mvdan.cc/sh/v5@latest: timeout"),
+			},
 		}},
 		{Name: "src", Binary: gobinaries.GoBinary{
 			Name: "src", Path: "/gobin/src", PathURL: "example.com/src", ModuleURL: "example.com/src",
 			Version: "v0.1.0", LatestVersion: "v0.2.0", VCS: "git",
+			NewerMajor: &gobinaries.NewerMajor{Status: gobinaries.NewerMajorNone},
 		}},
 		{Name: "gopls", Binary: gobinaries.GoBinary{
 			Name: "gopls", Path: "/gobin/gopls", PathURL: "golang.org/x/tools/gopls", ModuleURL: "golang.org/x/tools/gopls",
@@ -69,7 +74,7 @@ func TestReportSchema(t *testing.T) {
 		shfmt := binaries[0].(map[string]any)
 		assertKeys(t, []string{
 			"name", "path", "package", "module", "version", "latestVersion", "status",
-			"builtFromSource", "buildTags", "action", "skipReason", "problems", "install",
+			"builtFromSource", "buildTags", "action", "skipReason", "problems", "install", "newerMajor",
 		}, shfmt)
 		assert.Equal(t, map[string]any{
 			"name": "shfmt", "path": "/gobin/shfmt", "package": "mvdan.cc/sh/v3/cmd/shfmt", "module": "mvdan.cc/sh/v3",
@@ -79,6 +84,10 @@ func TestReportSchema(t *testing.T) {
 			"install": map[string]any{
 				"executable": "shfmt", "targetVersion": "v3.4.3", "succeeded": false,
 				"error": "exit status 1", "output": "boom",
+			},
+			"newerMajor": map[string]any{
+				"status": "available", "module": "mvdan.cc/sh/v4", "package": "mvdan.cc/sh/v4/cmd/shfmt",
+				"version": "v4.0.0", "error": "could not look up mvdan.cc/sh/v5@latest: timeout",
 			},
 		}, shfmt)
 
@@ -94,12 +103,17 @@ func TestReportSchema(t *testing.T) {
 		}}, src["problems"])
 		assert.Nil(t, src["install"], "skip")
 		assert.Contains(t, src, "install")
+		assert.Equal(t, map[string]any{
+			"status": "none", "module": "", "package": "", "version": "", "error": "",
+		}, src["newerMajor"])
 
 		gopls := binaries[2].(map[string]any)
 		assert.Equal(t, "none", gopls["action"])
 		assert.Equal(t, "up-to-date", gopls["status"])
 		assert.Equal(t, []any{}, gopls["problems"])
 		assert.Nil(t, gopls["install"], "none")
+		assert.Nil(t, gopls["newerMajor"], "not checked")
+		assert.Contains(t, gopls, "newerMajor")
 
 		assert.Equal(t, []any{map[string]any{"name": "broken", "path": filepath.Join("/gobin", "broken"), "error": "boom"}}, decoded["errors"])
 		assert.Equal(t, []any{map[string]any{"name": "notes.txt", "path": filepath.Join("/gobin", "notes.txt"), "reason": "not-go-binary"}}, decoded["skipped"])
@@ -152,4 +166,10 @@ func TestStatusValues(t *testing.T) {
 	assert.Equal(t, "up-to-date", string(gobinaries.StatusUpToDate))
 	assert.Equal(t, "can-upgrade", string(gobinaries.StatusCanUpgrade))
 	assert.Equal(t, "ahead", string(gobinaries.StatusAhead))
+}
+
+func TestNewerMajorStatusValues(t *testing.T) {
+	assert.Equal(t, "available", string(gobinaries.NewerMajorAvailable))
+	assert.Equal(t, "none", string(gobinaries.NewerMajorNone))
+	assert.Equal(t, "unknown", string(gobinaries.NewerMajorUnknown))
 }

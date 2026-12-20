@@ -50,6 +50,19 @@ type ReportBinary struct {
 	Problems []ReportProblem `json:"problems"`
 	// Install is nil in a dry run, and when no install runs.
 	Install *ReportInstall `json:"install"`
+	// NewerMajor is nil when the check did not run or does not apply.
+	NewerMajor *ReportNewerMajor `json:"newerMajor"`
+}
+
+// ReportNewerMajor is the latest newer major version of a binary's module.
+type ReportNewerMajor struct {
+	Status gobinaries.NewerMajorStatus `json:"status"`
+	Module string                      `json:"module"`
+	// Package is the binary's package in Module. It is not checked: the
+	// newer major may have moved or removed it.
+	Package string `json:"package"`
+	Version string `json:"version"`
+	Error   string `json:"error"`
 }
 
 // ReportInstall is the outcome of a `go install` command.
@@ -144,7 +157,20 @@ func newReportBinary(b gobinaries.GoBinary, force bool) ReportBinary {
 		Action:          plan.action,
 		SkipReason:      plan.skipReason,
 		Problems:        problems,
+		NewerMajor:      newReportNewerMajor(b.NewerMajor),
 	}
+}
+
+func newReportNewerMajor(m *gobinaries.NewerMajor) *ReportNewerMajor {
+	if m == nil {
+		return nil
+	}
+	r := &ReportNewerMajor{Status: m.Status, Module: m.Module, Package: m.Package, Version: m.Version}
+	if m.Err != nil {
+		r.Error = m.Err.Error()
+	}
+
+	return r
 }
 
 func newReportProblem(p *CommonUpdateProblem, goInstallOutput string) ReportProblem {

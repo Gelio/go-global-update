@@ -29,12 +29,18 @@ func main() {
 	// stop it in the middle of installs. Ignored, the write returns an error.
 	signal.Ignore(syscall.SIGPIPE)
 
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
+	defer stop()
+
 	app := newApp(func(logger *slog.Logger) gocli.GoCmdRunner {
 		cmdRunner := gocli.NewCmdRunner(logger)
-		return &cmdRunner
+		return cmdRunner.WithContext(ctx)
 	})
 
-	if err := runApp(context.Background(), app, os.Args); err != nil {
+	if err := runApp(ctx, app, os.Args); err != nil {
+		log.Fatalf("could not run command: %v", err)
+	}
+	if err := ctx.Err(); err != nil {
 		log.Fatalf("could not run command: %v", err)
 	}
 }
@@ -119,6 +125,11 @@ If arguments are provided, only those binaries will be updated.`,
 				Value:   "table",
 				Usage:   "Output `FORMAT`: " + updater.OutputFormatsHelp,
 			},
+			&cli.BoolFlag{
+				Name:        "no-major-check",
+				Usage:       "Do not look up newer major versions of the modules, which -o wide, json and go-template show",
+				DefaultText: "false",
+			},
 		},
 		Action: func(_ context.Context, c *cli.Command) error {
 			// NOTE: parse the format before anything else, so an invalid one
@@ -142,6 +153,7 @@ If arguments are provided, only those binaries will be updated.`,
 				ForceReinstall:   c.Bool("force"),
 				BinariesToUpdate: binaryNames(c.Args().Slice()),
 				Jobs:             c.Int("jobs"),
+				NoMajorCheck:     c.Bool("no-major-check"),
 			}
 
 			if options.DryRun && options.ForceReinstall {
