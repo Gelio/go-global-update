@@ -32,7 +32,9 @@ With the default `GOTOOLCHAIN=auto`, an older Go (1.21 or newer) downloads Go
 when the module proxy is unreachable. With `GOTOOLCHAIN=local` and an older Go,
 the install fails with an error like
 `go.mod requires go >= 1.26.0 (running go 1.25.x; GOTOOLCHAIN=local)`; upgrade
-Go or unset `GOTOOLCHAIN=local` to fix it.
+Go or unset `GOTOOLCHAIN=local` to fix it (see
+[E005](./TROUBLESHOOTING.md#e005---module-requires-a-newer-go-version) for the
+same problem with the binaries it updates).
 
 ## Installation
 
@@ -63,6 +65,13 @@ or update just a handful of binaries:
 go-global-update gofumpt
 ```
 
+Version checks and installs run in parallel. Limit them with `--jobs`/`-j`
+(default: `GOMAXPROCS`, usually the number of CPUs, at most 8):
+
+```sh
+go-global-update -j 2
+```
+
 For more information, see
 
 ```sh
@@ -91,11 +100,13 @@ look at [TROUBLESHOOTING.md](./TROUBLESHOOTING.md) for more information.
 1. Inspect where each executable came from (by running
    `go version -m [executable name]` and checking the `path`),
 
-1. Check the latest version for each binary using
-   `go list -m -f "{{.Version}}" [path]`
+1. Check the latest version for each binary (in parallel, at most `--jobs` `go`
+   commands at a time) using `go list -m -f "{{.Version}}" [path]`
 
-1. If the binary has a newer version, run `go install [package path]@latest` to
-   update it.
+1. If the latest version is newer (compared as semantic versions), run
+   `go install [package path]@[latest version]` to update it. Installs also run
+   in parallel. Binaries newer than the latest release are never downgraded, and
+   binaries built from source (`(devel)` or VCS-stamped, see E001) are skipped.
 
 ## Alternative tools
 

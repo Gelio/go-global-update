@@ -35,6 +35,13 @@ go install: github.com/StevenACoffman/toolbox/cmd/checker@latest: module github.
 			expectedProblemNames: []string{"E002"},
 		},
 		{
+			name: "E002 module found but does not contain package at a pinned version",
+			goInstallOutput: `
+go: github.com/spf13/cobra/cobra@v1.10.2: module github.com/spf13/cobra@v1.10.2 found, but does not contain package github.com/spf13/cobra/cobra
+`,
+			expectedProblemNames: []string{"E002"},
+		},
+		{
 			name: "E003 go.mod path mismatch",
 			goInstallOutput: `
 go: downloading github.com/googleapis/gnostic v0.6.6
@@ -54,6 +61,11 @@ go install: github.com/wagoodman/dive@latest (in github.com/wagoodman/dive@v0.10
 	it to be interpreted differently than if it were the main module.
 `,
 			expectedProblemNames: []string{"E004"},
+		},
+		{
+			name:                 "E005 latest version requires a newer Go",
+			goInstallOutput:      `go: mvdan.cc/gofumpt@latest: mvdan.cc/gofumpt@v0.12.0 requires go >= 1.26.0 (running go 1.23.0; GOTOOLCHAIN=local)`,
+			expectedProblemNames: []string{"E005"},
 		},
 		{
 			name: "malformed module path command-line-arguments",

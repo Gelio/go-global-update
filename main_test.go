@@ -56,3 +56,9 @@ func TestVersionFromBuildInfo(t *testing.T) {
 		})
 	}
 }
+
+func TestDefaultJobs(t *testing.T) {
+	for gomaxprocs, want := range map[int]int{1: 1, 4: 4, 8: 8, 32: 8} {
+		assert.Equal(t, want, defaultJobs(gomaxprocs), "GOMAXPROCS=%d", gomaxprocs)
+	}
+}

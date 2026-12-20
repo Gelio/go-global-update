@@ -9,6 +9,7 @@ globally-installed binaries using go-global-update.
 - [E002 - module found but does not contain package](#e002---module-found-but-does-not-contain-package)
 - [E003 - module declares its path as ... but was required as ...](#e003---module-declares-its-path-as--but-was-required-as-)
 - [E004 - go.mod contains `replace` directives](#e004---gomod-contains-replace-directives)
+- [E005 - module requires a newer Go version](#e005---module-requires-a-newer-go-version)
 
 <!-- tocstop -->
 
@@ -27,6 +28,14 @@ as `(devel)` in `go version -m [binary-name]`. Moreover, for binaries built
 using `go build`, the path URL is also discarded and replaced with
 `command-line-arguments`, which makes it impossible to know what is the path URL
 for the binary. The path URL is required when updating the binary.
+
+Since Go 1.24, `go install` and `go build` in a git checkout stamp a version
+from VCS (`v0.1.0`, `v0.1.0+dirty`, or a pseudo-version such as
+`v0.1.1-0.20261022201712-f35aeaf446cc`) instead of `(devel)`. go-global-update
+recognises such builds by the `vcs=git` build setting in `go version -m`. This
+includes prebuilt binaries downloaded from a project's releases page (built by
+the project from its repository). To let go-global-update manage any of these,
+reinstall once with `go install [path URL]@latest`.
 
 ```sh
 $ git clone git@github.com:StevenACoffman/toolbox.git
@@ -148,3 +157,27 @@ There are 2 ways to solve this problem:
    This will install the binary into your `GOBIN`. Future runs of
    `go-global-update` will not update such a binary, because it was built from
    source and will trigger [E001](#e001---binaries-built-from-source).
+
+## E005 - module requires a newer Go version
+
+The `go.mod` of the latest version of a binary requires a newer Go than the
+local toolchain, and `GOTOOLCHAIN=local` (or a pinned `GOTOOLCHAIN=goX.Y.Z`)
+stops `go` from downloading it.
+
+`go list -m` still reports the new version, so go-global-update shows
+`can upgrade` and only the install fails.
+
+```sh
+$ go-global-update
+Upgrading gofumpt to v0.12.0 ... ❌
+    Could not install package
+go: mvdan.cc/gofumpt@latest: mvdan.cc/gofumpt@v0.12.0 requires go >= 1.26.0 (running go 1.23.0; GOTOOLCHAIN=local)
+    Go 1.26.0 or newer is required (running go 1.23.0). Upgrade Go, or set GOTOOLCHAIN=auto to let the go command download it.
+```
+
+To fix it, do one of:
+
+1. Upgrade Go.
+2. Run `GOTOOLCHAIN=auto go-global-update` to let the `go` command download the
+   required toolchain.
+3. Remove `GOTOOLCHAIN=local` from `go env -w` or `$GOROOT/go.env`.

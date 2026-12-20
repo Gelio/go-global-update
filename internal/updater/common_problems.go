@@ -14,7 +14,20 @@ type CommonUpdateProblem struct {
 	troubleshootingHeadingHash string
 	name                       string
 	occurs                     func(goInstallOutput string) bool
+	// hint optionally gives a problem-specific message derived from the output
+	// of `go install`.
+	hint func(goInstallOutput string) string
 }
+
+// Hint returns a problem-specific message, or "" if the problem has none.
+func (p *CommonUpdateProblem) Hint(goInstallOutput string) string {
+	if p.hint == nil {
+		return ""
+	}
+	return p.hint(goInstallOutput)
+}
+
+var newerGoRequiredRegexp = regexp.MustCompile(`requires go >= (\S+) \(running go (\S+); GOTOOLCHAIN=[^)]+\)`)
 
 func (p *CommonUpdateProblem) troubleshootingURL() string {
 	return troubleshootingBaseURL + p.troubleshootingHeadingHash
@@ -41,7 +54,9 @@ var commonUpdateProblems []CommonUpdateProblem = []CommonUpdateProblem{
 		name:                       "E002",
 		troubleshootingHeadingHash: "#e002---module-found-but-does-not-contain-package",
 		occurs: func(goInstallOutput string) bool {
-			r := regexp.MustCompile("module .* found .*, but does not contain package .*")
+			// "found (v1.2.3)" for a query such as @latest, just "found" for
+			// a pinned version.
+			r := regexp.MustCompile("module .* found( .*)?, but does not contain package .*")
 			return r.MatchString(goInstallOutput)
 		},
 	},
@@ -61,6 +76,20 @@ var commonUpdateProblems []CommonUpdateProblem = []CommonUpdateProblem{
 		occurs: func(goInstallOutput string) bool {
 			r := regexp.MustCompile("(?s)The go.mod file .* contains .* replace directives.")
 			return r.MatchString(goInstallOutput)
+		},
+	},
+
+	{
+		name:                       "E005",
+		troubleshootingHeadingHash: "#e005---module-requires-a-newer-go-version",
+		occurs:                     newerGoRequiredRegexp.MatchString,
+		hint: func(goInstallOutput string) string {
+			m := newerGoRequiredRegexp.FindStringSubmatch(goInstallOutput)
+			if m == nil {
+				return ""
+			}
+			return fmt.Sprintf("Go %s or newer is required (running go %s). "+
+				"Upgrade Go, or set GOTOOLCHAIN=auto to let the go command download it.", m[1], m[2])
 		},
 	},
 }

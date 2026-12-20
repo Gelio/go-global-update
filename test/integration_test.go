@@ -233,7 +233,9 @@ func TestInstalledFromSource(t *testing.T) {
 
 	// NOTE: since Go 1.24, `go install` in a git checkout stamps the binary
 	// with a VCS-derived version instead of "(devel)". Disable VCS stamping
-	// to keep testing the "(devel)" case.
+	// on purpose to keep covering the "(devel)" case (source archives,
+	// GOFLAGS=-buildvcs=false). The stamped case is covered by
+	// TestInstalledFromSourceWithVCSStamp.
 	installCommand := newTestCommand(t, gobin, "go", "install", "-buildvcs=false")
 	installCommand.Dir = repositoryDir
 
@@ -251,6 +253,52 @@ func TestInstalledFromSource(t *testing.T) {
 	assert.Contains(t, string(version), "(devel)", "Binary was upgraded but binaries built from source should be skipped")
 }
 
+// TestInstalledFromSourceWithVCSStamp covers Go 1.24+ stamping a VCS version
+// (tag, pseudo-version, `+dirty`) instead of "(devel)" into local installs.
+func TestInstalledFromSourceWithVCSStamp(t *testing.T) {
+	ensureIntegrationTestsDirExists(t)
+	repositoryDir, err := filepath.Abs("..")
+	require.Nil(t, err)
+	if !isGitCheckout(repositoryDir) {
+		t.Skip("VCS stamping needs a git checkout")
+	}
+
+	gobin := prepareTempGobin(t)
+	defer os.RemoveAll(gobin)
+
+	installCommand := newTestCommand(t, gobin, "go", "install", "-buildvcs=true")
+	installCommand.Dir = repositoryDir
+	output, err := installCommand.CombinedOutput()
+	require.Nilf(t, err, "go install failed\noutput: %s", output)
+
+	builtBinaryName := binaryName("go-global-update")
+	modLine := regexp.MustCompile(`(?m)^\s+mod\s+github\.com/Gelio/go-global-update\s+(\S+)`)
+	before, err := getVersion(t, gobin, builtBinaryName)
+	require.Nil(t, err, before)
+	require.Contains(t, before, "vcs=git")
+	versionBefore := modLine.FindStringSubmatch(before)
+	require.NotNil(t, versionBefore, before)
+	require.NotEqual(t, "(devel)", versionBefore[1])
+
+	// --force reaches the E001 check whatever the status (can upgrade,
+	// up-to-date or newer than latest).
+	output, err = newGoGlobalUpdateCommand(t, gobin, "--force", builtBinaryName).CombinedOutput()
+	assert.Nilf(t, err, "output: %s", output)
+	assert.Contains(t, string(output), "binary was installed from source")
+	assert.Contains(t, string(output), "E001")
+
+	after, err := getVersion(t, gobin, builtBinaryName)
+	require.Nil(t, err, after)
+	versionAfter := modLine.FindStringSubmatch(after)
+	require.NotNil(t, versionAfter, after)
+	assert.Equal(t, versionBefore[1], versionAfter[1], "binary built from source was reinstalled")
+}
+
+// isGitCheckout reports whether dir is inside a git working tree.
+func isGitCheckout(dir string) bool {
+	return exec.Command("git", "-C", dir, "rev-parse", "--git-dir").Run() == nil
+}
+
 // TestVersionFlagFromBuildInfo checks that `--version` prints the main module
 // version that the Go toolchain stamps into the built binary.
 func TestVersionFlagFromBuildInfo(t *testing.T) {
@@ -266,9 +314,9 @@ func TestVersionFlagFromBuildInfo(t *testing.T) {
 	// legitimately reports `(devel)`, so only require a stamped version when
 	// the repository is a git checkout. There, `-buildvcs=true` overrides a
 	// `-buildvcs=false` in the contributor's GOFLAGS.
-	isGitCheckout := exec.Command("git", "-C", repositoryDir, "rev-parse", "--git-dir").Run() == nil
+	stampedVersionExpected := isGitCheckout(repositoryDir)
 	buildArgs := []string{"build"}
-	if isGitCheckout {
+	if stampedVersionExpected {
 		buildArgs = append(buildArgs, "-buildvcs=true")
 	}
 
@@ -282,7 +330,7 @@ func TestVersionFlagFromBuildInfo(t *testing.T) {
 	match := regexp.MustCompile(`(?m)^\s+mod\s+github\.com/Gelio/go-global-update\s+(\S+)`).FindStringSubmatch(buildInfo)
 	require.NotNilf(t, match, "main module version not found in build info\noutput: %s", buildInfo)
 	mainModuleVersion := match[1]
-	if isGitCheckout {
+	if stampedVersionExpected {
 		require.NotEqual(t, "(devel)", mainModuleVersion, "expected a VCS-stamped version in a git checkout")
 	}
 
@@ -359,4 +407,15 @@ func TestPreserveBuildTags(t *testing.T) {
 	assert.Nilf(t, err, "could not get version of shfmt after updating\noutput: %s", string(output))
 	assert.Contains(t, output, "-tags=tagA,tagB", "expected build tags not found after updating")
 	assert.NotContains(t, output, "v3.4.2", "binary was not updated")
+}
+
+// No network: --jobs is validated before any go command runs.
+func TestJobsFlagRejectsZero(t *testing.T) {
+	ensureIntegrationTestsDirExists(t)
+	gobin := prepareTempGobin(t)
+	defer os.RemoveAll(gobin)
+
+	output, err := newGoGlobalUpdateCommand(t, gobin, "--jobs", "0", "--dry-run").CombinedOutput()
+	assert.NotNil(t, err)
+	assert.Contains(t, string(output), "--jobs must be at least 1, got 0")
 }

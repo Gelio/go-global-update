@@ -2,28 +2,30 @@ package updater
 
 import (
 	"bytes"
+	"errors"
 	"fmt"
 	"log/slog"
+	"os"
 	"path/filepath"
+	"slices"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/Gelio/go-global-update/internal/colors"
 	"github.com/Gelio/go-global-update/internal/gobinaries"
 	"github.com/Gelio/go-global-update/internal/gobinariestest"
+	"github.com/Gelio/go-global-update/internal/gocli"
 	"github.com/Gelio/go-global-update/internal/goclitest"
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 )
-
-type mockFilesystemUtils struct{}
-
-func (mockFilesystemUtils) Chdir(_ string) error {
-	return nil
-}
 
 func updateMockResponse(binary gobinaries.GoBinary, output string, err error) goclitest.MockResponse {
 	return goclitest.MockResponse{
-		Args:   []string{"install", fmt.Sprintf("%s@latest", binary.PathURL)},
+		Args:   []string{"install", binary.PathURL + "@" + binary.LatestVersion},
 		Output: output,
 		Error:  err,
 	}
@@ -36,6 +38,41 @@ func gobinMockResponse() goclitest.MockResponse {
 	}
 }
 
+func scriptMockResponse() goclitest.MockResponse {
+	return goclitest.MockResponse{
+		Args:   []string{"version", "-m", filepath.Join(gobinariestest.GOBIN, "script.sh")},
+		Output: "script.sh: could not read Go build info from script.sh: unrecognized file format",
+		Error:  &goclitest.ExitError{Code: 1},
+	}
+}
+
+// An unreadable binary: go version -m prints the path and the OS error.
+func brokenMockResponse() goclitest.MockResponse {
+	path := filepath.Join(gobinariestest.GOBIN, "broken")
+	return goclitest.MockResponse{
+		Args:   []string{"version", "-m", path},
+		Output: path + ": permission denied",
+		Error:  &goclitest.ExitError{Code: 1},
+	}
+}
+
+// go could not start: there is no output either, but the file may be fine.
+func startFailureMockResponse() goclitest.MockResponse {
+	return goclitest.MockResponse{
+		Args:  []string{"version", "-m", filepath.Join(gobinariestest.GOBIN, "unlucky")},
+		Error: errors.New("fork/exec /usr/bin/go: too many open files"),
+	}
+}
+
+// go version -m prints nothing for a non-executable file.
+func notesMockResponse() goclitest.MockResponse {
+	return goclitest.MockResponse{
+		Args:   []string{"version", "-m", filepath.Join(gobinariestest.GOBIN, "notes.txt")},
+		Output: "",
+		Error:  &goclitest.ExitError{Code: 1},
+	}
+}
+
 func TestUpdateAllFoundBinaries(t *testing.T) {
 	gofumptMockBinary := gobinariestest.GetGofumptMockBinary()
 	gofumptMockBinary.Binary.LatestVersion = "v0.4.0"
@@ -43,7 +80,7 @@ func TestUpdateAllFoundBinaries(t *testing.T) {
 	shfmtMockBinary.Binary.LatestVersion = "v3.4.3"
 
 	logger := slog.New(slog.DiscardHandler)
-	options := Options{}
+	options := Options{Jobs: 4}
 	var output bytes.Buffer
 	lister := gobinariestest.TestSuccessDirectoryLister{
 		Entries: []string{gofumptMockBinary.Binary.Name, shfmtMockBinary.Binary.Name},
@@ -60,10 +97,9 @@ func TestUpdateAllFoundBinaries(t *testing.T) {
 		},
 	}
 
-	fsutils := mockFilesystemUtils{}
 	colorsFactory := colors.NewFactory(false)
 
-	err := UpdateBinaries(logger, options, &output, &colorsFactory, &cmdRunner, &lister, fsutils)
+	err := UpdateBinaries(logger, options, &output, &colorsFactory, &cmdRunner, &lister)
 
 	assert.Nil(t, err)
 	assert.Equal(t, strings.TrimSpace(`
@@ -113,7 +149,7 @@ installed-from-source: go1.17
 	}
 
 	logger := slog.New(slog.DiscardHandler)
-	options := Options{}
+	options := Options{Jobs: 4}
 	var output bytes.Buffer
 	lister := gobinariestest.TestSuccessDirectoryLister{
 		Entries: []string{builtFromSourceMockBinary.Binary.Name, installedFromSourceMockBinary.Binary.Name},
@@ -130,10 +166,9 @@ installed-from-source: go1.17
 		},
 	}
 
-	fsutils := mockFilesystemUtils{}
 	colorsFactory := colors.NewFactory(false)
 
-	err := UpdateBinaries(logger, options, &output, &colorsFactory, &cmdRunner, &lister, fsutils)
+	err := UpdateBinaries(logger, options, &output, &colorsFactory, &cmdRunner, &lister)
 
 	assert.Nil(t, err)
 	assert.Equal(t, strings.TrimSpace(`
@@ -158,6 +193,76 @@ Skipping upgrading installed-from-source
   `), strings.TrimSpace(output.String()))
 }
 
+func TestSkipUpgradingVCSStampedBinary(t *testing.T) {
+	mockBinary := gobinariestest.MockBinary{
+		Binary: gobinaries.GoBinary{
+			Name:          "vcs-stamped",
+			ModuleURL:     "github.com/Gelio/vcs-stamped",
+			PathURL:       "github.com/Gelio/vcs-stamped",
+			Path:          filepath.Join(gobinariestest.GOBIN, "vcs-stamped"),
+			Version:       "v0.1.0",
+			VCS:           "git",
+			LatestVersion: "v0.2.0",
+		},
+		ModuleInfo: "vcs-stamped: go1.27.2\n" +
+			"\tpath\tgithub.com/Gelio/vcs-stamped\n" +
+			"\tmod\tgithub.com/Gelio/vcs-stamped\tv0.1.0\t\n" +
+			"\tbuild\tvcs=git\n",
+	}
+	var output bytes.Buffer
+	lister := gobinariestest.TestSuccessDirectoryLister{Entries: []string{mockBinary.Binary.Name}}
+	cmdRunner := goclitest.TestGoCmdRunner{Responses: []goclitest.MockResponse{
+		gobinMockResponse(),
+		gobinariestest.GetModuleInfoMockResponse(mockBinary),
+		gobinariestest.GetLatestVersionMockResponse(mockBinary.Binary),
+	}}
+	colorsFactory := colors.NewFactory(false)
+
+	err := UpdateBinaries(slog.New(slog.DiscardHandler), Options{Jobs: 4}, &output, &colorsFactory, &cmdRunner, &lister)
+
+	assert.NoError(t, err)
+	assert.Equal(t, strings.TrimSpace(`
+Binary           Current version      Status
+vcs-stamped      v0.1.0               can upgrade to v0.2.0
+
+Skipping upgrading vcs-stamped
+    The binary was installed from source (probably using "go install" in the cloned repository).
+    Install the binary using "go install github.com/Gelio/vcs-stamped@latest" instead.
+    This seems like a known problem E001.
+    See https://github.com/Gelio/go-global-update/blob/main/TROUBLESHOOTING.md#e001---binaries-built-from-source
+    for more information.`), strings.TrimSpace(output.String()))
+}
+
+func TestReportNewerGoRequired(t *testing.T) {
+	gofumpt := gobinariestest.GetGofumptMockBinary()
+	gofumpt.Binary.LatestVersion = "v0.4.0"
+	installOutput := "go: mvdan.cc/gofumpt@v0.4.0 requires go >= 1.99.0 (running go 1.26.0; GOTOOLCHAIN=local)"
+	var output bytes.Buffer
+	lister := gobinariestest.TestSuccessDirectoryLister{Entries: []string{gofumpt.Binary.Name}}
+	cmdRunner := goclitest.TestGoCmdRunner{Responses: []goclitest.MockResponse{
+		gobinMockResponse(),
+		gobinariestest.GetModuleInfoMockResponse(gofumpt),
+		gobinariestest.GetLatestVersionMockResponse(gofumpt.Binary),
+		updateMockResponse(gofumpt.Binary, installOutput, errors.New("exit status 1")),
+	}}
+	colorsFactory := colors.NewFactory(false)
+
+	err := UpdateBinaries(slog.New(slog.DiscardHandler), Options{Jobs: 4}, &output, &colorsFactory, &cmdRunner, &lister)
+
+	assert.EqualError(t, err, "could not install 1 package(s)")
+	assert.Equal(t, strings.TrimSpace(`
+Binary       Current version      Status
+gofumpt      v0.3.0               can upgrade to v0.4.0
+
+Upgrading gofumpt to v0.4.0 ... ❌
+    Could not install package
+go: mvdan.cc/gofumpt@v0.4.0 requires go >= 1.99.0 (running go 1.26.0; GOTOOLCHAIN=local)
+    Go 1.99.0 or newer is required (running go 1.26.0). Upgrade Go, or set GOTOOLCHAIN=auto to let the go command download it.
+    This seems like a known problem E005.
+    See https://github.com/Gelio/go-global-update/blob/main/TROUBLESHOOTING.md#e005---module-requires-a-newer-go-version
+    for more information.`), strings.TrimSpace(output.String()))
+}
+
 func TestForceReinstallingBinaries(t *testing.T) {
 	gofumptMockBinary := gobinariestest.GetGofumptMockBinary()
 	shfmtMockBinary := gobinariestest.GetShfmtMockBinary()
@@ -166,6 +271,7 @@ func TestForceReinstallingBinaries(t *testing.T) {
 	logger := slog.New(slog.DiscardHandler)
 	options := Options{
 		ForceReinstall: true,
+		Jobs:           4,
 	}
 	var output bytes.Buffer
 	lister := gobinariestest.TestSuccessDirectoryLister{
@@ -183,10 +289,9 @@ func TestForceReinstallingBinaries(t *testing.T) {
 		},
 	}
 
-	fsutils := mockFilesystemUtils{}
 	colorsFactory := colors.NewFactory(false)
 
-	err := UpdateBinaries(logger, options, &output, &colorsFactory, &cmdRunner, &lister, fsutils)
+	err := UpdateBinaries(logger, options, &output, &colorsFactory, &cmdRunner, &lister)
 
 	assert.Nil(t, err)
 	assert.Equal(t, strings.TrimSpace(`
@@ -211,6 +316,7 @@ func TestPreserveBuildTags(t *testing.T) {
 	logger := slog.New(slog.DiscardHandler)
 	options := Options{
 		ForceReinstall: true,
+		Jobs:           4,
 	}
 	var output bytes.Buffer
 	lister := gobinariestest.TestSuccessDirectoryLister{
@@ -222,17 +328,16 @@ func TestPreserveBuildTags(t *testing.T) {
 			gobinariestest.GetLatestVersionMockResponse(shfmtMockBinary.Binary),
 			gobinariestest.GetModuleInfoMockResponse(shfmtMockBinary),
 			{
-				Args:   []string{"install", "-tags", "a,b,c", fmt.Sprintf("%s@latest", shfmtMockBinary.Binary.PathURL)},
+				Args:   []string{"install", "-tags", "a,b,c", shfmtMockBinary.Binary.PathURL + "@" + shfmtMockBinary.Binary.LatestVersion},
 				Output: "",
 				Error:  nil,
 			},
 		},
 	}
 
-	fsutils := mockFilesystemUtils{}
 	colorsFactory := colors.NewFactory(false)
 
-	err := UpdateBinaries(logger, options, &output, &colorsFactory, &cmdRunner, &lister, fsutils)
+	err := UpdateBinaries(logger, options, &output, &colorsFactory, &cmdRunner, &lister)
 
 	assert.Nil(t, err)
 	assert.Equal(t, strings.TrimSpace(`
@@ -242,4 +347,507 @@ shfmt       v3.4.2               can upgrade to v3.4.3
 Upgrading shfmt to v3.4.3 (build tags: a,b,c) ... ✅
 
 `), strings.TrimSpace(output.String()))
+}
+
+func TestGetExecutableBinariesPath(t *testing.T) {
+	envErr := errors.New("exit status 1")
+	sep := string(os.PathListSeparator)
+	gobinEmpty := goclitest.MockResponse{Args: []string{"env", "GOBIN"}, Output: ""}
+	gopath := func(output string, err error) goclitest.MockResponse {
+		return goclitest.MockResponse{Args: []string{"env", "GOPATH"}, Output: output, Error: err}
+	}
+	cases := []struct {
+		name      string
+		responses []goclitest.MockResponse
+		want      string
+		wantErr   string
+	}{
+		{
+			name:      "GOBIN set",
+			responses: []goclitest.MockResponse{{Args: []string{"env", "GOBIN"}, Output: "/gobin"}},
+			want:      "/gobin",
+		},
+		{
+			name:      "GOPATH fallback",
+			responses: []goclitest.MockResponse{gobinEmpty, gopath("/gopath", nil)},
+			want:      filepath.Join("/gopath", "bin"),
+		},
+		{
+			name:      "first GOPATH entry",
+			responses: []goclitest.MockResponse{gobinEmpty, gopath("/first"+sep+"/second", nil)},
+			want:      filepath.Join("/first", "bin"),
+		},
+		{
+			name:      "first non-empty GOPATH entry",
+			responses: []goclitest.MockResponse{gobinEmpty, gopath(sep+"/second", nil)},
+			want:      filepath.Join("/second", "bin"),
+		},
+		{
+			name: "go env GOBIN fails",
+			responses: []goclitest.MockResponse{
+				{Args: []string{"env", "GOBIN"}, Output: "go: bad env", Error: envErr},
+			},
+			wantErr: "could not run 'go env GOBIN': exit status 1\ngo: bad env",
+		},
+		{
+			name: "go env GOBIN fails silently",
+			responses: []goclitest.MockResponse{
+				{Args: []string{"env", "GOBIN"}, Output: "", Error: envErr},
+			},
+			wantErr: "could not run 'go env GOBIN': exit status 1",
+		},
+		{
+			name:      "go env GOPATH fails",
+			responses: []goclitest.MockResponse{gobinEmpty, gopath("go: bad env", envErr)},
+			wantErr:   "could not run 'go env GOPATH': exit status 1\ngo: bad env",
+		},
+		{
+			name:      "neither defined",
+			responses: []goclitest.MockResponse{gobinEmpty, gopath("", nil)},
+			wantErr:   "GOBIN and GOPATH are not defined in 'go env' output",
+		},
+	}
+
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			goCLI := gocli.New(&goclitest.TestGoCmdRunner{Responses: c.responses})
+			got, err := getExecutableBinariesPath(&goCLI)
+			if c.wantErr != "" {
+				assert.EqualError(t, err, c.wantErr)
+				return
+			}
+			assert.NoError(t, err)
+			assert.Equal(t, c.want, got)
+		})
+	}
+}
+
+func TestGoCommandsRunInGOBIN(t *testing.T) {
+	gofumpt := gobinariestest.GetGofumptMockBinary()
+	gofumpt.Binary.LatestVersion = "v0.4.0"
+	inGOBIN := func(r goclitest.MockResponse) goclitest.MockResponse {
+		r.Dir = gobinariestest.GOBIN
+		return r
+	}
+	var output bytes.Buffer
+	lister := gobinariestest.TestSuccessDirectoryLister{Entries: []string{gofumpt.Binary.Name}}
+	cmdRunner := goclitest.TestGoCmdRunner{Responses: []goclitest.MockResponse{
+		gobinMockResponse(),
+		inGOBIN(gobinariestest.GetModuleInfoMockResponse(gofumpt)),
+		inGOBIN(gobinariestest.GetLatestVersionMockResponse(gofumpt.Binary)),
+		inGOBIN(updateMockResponse(gofumpt.Binary, "", nil)),
+	}}
+	colorsFactory := colors.NewFactory(false)
+
+	err := UpdateBinaries(slog.New(slog.DiscardHandler), Options{Jobs: 4}, &output, &colorsFactory, &cmdRunner, &lister)
+
+	require.NoError(t, err, output.String())
+	assert.Contains(t, output.String(), "Upgrading gofumpt to v0.4.0 ... ✅")
+}
+
+func TestIntrospectionErrorsPrintedAfterTable(t *testing.T) {
+	gofumpt := gobinariestest.GetGofumptMockBinary()
+	var output bytes.Buffer
+	lister := gobinariestest.TestSuccessDirectoryLister{Entries: []string{"broken", gofumpt.Binary.Name}}
+	cmdRunner := goclitest.TestGoCmdRunner{Responses: []goclitest.MockResponse{
+		gobinMockResponse(),
+		gobinariestest.GetModuleInfoMockResponse(gofumpt),
+		gobinariestest.GetLatestVersionMockResponse(gofumpt.Binary),
+		brokenMockResponse(),
+	}}
+	colorsFactory := colors.NewFactory(false)
+
+	err := UpdateBinaries(slog.New(slog.DiscardHandler), Options{DryRun: true, Jobs: 4}, &output, &colorsFactory, &cmdRunner, &lister)
+
+	assert.EqualError(t, err, "could not inspect 1 binary(ies)")
+	out := output.String()
+	tableRow := strings.Index(out, "gofumpt")
+	errorLine := strings.Index(out, "could not introspect binary broken")
+	require.NotEqual(t, -1, tableRow)
+	require.NotEqual(t, -1, errorLine)
+	assert.Less(t, tableRow, errorLine, "errors must follow the table\n%s", out)
+}
+
+type failingWriter struct{}
+
+func (failingWriter) Write([]byte) (int, error) { return 0, errors.New("broken pipe") }
+
+func TestSummaryWriteErrorIsReturned(t *testing.T) {
+	gofumpt := gobinariestest.GetGofumptMockBinary()
+	lister := gobinariestest.TestSuccessDirectoryLister{Entries: []string{gofumpt.Binary.Name}}
+	cmdRunner := goclitest.TestGoCmdRunner{Responses: []goclitest.MockResponse{
+		gobinMockResponse(),
+		gobinariestest.GetModuleInfoMockResponse(gofumpt),
+		gobinariestest.GetLatestVersionMockResponse(gofumpt.Binary),
+	}}
+	colorsFactory := colors.NewFactory(false)
+
+	err := UpdateBinaries(slog.New(slog.DiscardHandler), Options{DryRun: true, Jobs: 4}, failingWriter{}, &colorsFactory, &cmdRunner, &lister)
+
+	assert.ErrorContains(t, err, "broken pipe")
+}
+
+func TestNeverDowngradeNewerThanLatest(t *testing.T) {
+	gofumpt := gobinariestest.GetGofumptMockBinary() // installed v0.3.0
+	gofumpt.Binary.LatestVersion = "v0.2.0"
+	table := `
+Binary       Current version      Status
+gofumpt      v0.3.0               newer than latest v0.2.0`
+
+	for _, c := range []struct {
+		name    string
+		options Options
+		want    string
+	}{
+		{"default", Options{Jobs: 4}, table},
+		{"force", Options{ForceReinstall: true, Jobs: 4}, table + `
+
+Skipping reinstalling gofumpt
+    The installed version v0.3.0 is newer than the latest version v0.2.0.
+    Reinstalling it would downgrade it.`},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			var output bytes.Buffer
+			lister := gobinariestest.TestSuccessDirectoryLister{Entries: []string{gofumpt.Binary.Name}}
+			cmdRunner := goclitest.TestGoCmdRunner{Responses: []goclitest.MockResponse{
+				gobinMockResponse(),
+				gobinariestest.GetModuleInfoMockResponse(gofumpt),
+				gobinariestest.GetLatestVersionMockResponse(gofumpt.Binary),
+			}}
+			colorsFactory := colors.NewFactory(false)
+
+			err := UpdateBinaries(slog.New(slog.DiscardHandler), c.options, &output, &colorsFactory, &cmdRunner, &lister)
+
+			require.NoError(t, err)
+			assert.Equal(t, strings.TrimSpace(c.want), strings.TrimSpace(output.String()))
+		})
+	}
+}
+
+// threeBinaries: gofumpt and third succeed, shfmt fails with output "boom".
+func threeBinaries() (gofumpt, shfmt, third gobinariestest.MockBinary, responses []goclitest.MockResponse) {
+	gofumpt = gobinariestest.GetGofumptMockBinary()
+	gofumpt.Binary.LatestVersion = "v0.4.0"
+	shfmt = gobinariestest.GetShfmtMockBinary()
+	shfmt.Binary.LatestVersion = "v3.4.3"
+	third = gobinariestest.MockBinary{
+		Binary: gobinaries.GoBinary{
+			Name:          "third",
+			ModuleURL:     "example.com/third",
+			PathURL:       "example.com/third",
+			Path:          filepath.Join(gobinariestest.GOBIN, "third"),
+			Version:       "v1.0.0",
+			LatestVersion: "v1.1.0",
+		},
+		ModuleInfo: "third: go1.26.0\n\tpath\texample.com/third\n\tmod\texample.com/third\tv1.0.0\th1:abc=\n",
+	}
+	responses = []goclitest.MockResponse{
+		gobinMockResponse(),
+		gobinariestest.GetModuleInfoMockResponse(gofumpt),
+		gobinariestest.GetLatestVersionMockResponse(gofumpt.Binary),
+		updateMockResponse(gofumpt.Binary, "", nil),
+		gobinariestest.GetModuleInfoMockResponse(shfmt),
+		gobinariestest.GetLatestVersionMockResponse(shfmt.Binary),
+		updateMockResponse(shfmt.Binary, "boom", errors.New("exit status 1")),
+		gobinariestest.GetModuleInfoMockResponse(third),
+		gobinariestest.GetLatestVersionMockResponse(third.Binary),
+		updateMockResponse(third.Binary, "", nil),
+	}
+	return gofumpt, shfmt, third, responses
+}
+
+const threeBinariesOutput = `
+Binary       Current version      Status
+gofumpt      v0.3.0               can upgrade to v0.4.0
+shfmt        v3.4.2               can upgrade to v3.4.3
+third        v1.0.0               can upgrade to v1.1.0
+
+Upgrading gofumpt to v0.4.0 ... ✅
+
+Upgrading shfmt to v3.4.3 ... ❌
+    Could not install package
+boom
+
+Upgrading third to v1.1.0 ... ✅`
+
+func TestJobsMustBePositive(t *testing.T) {
+	var output bytes.Buffer
+	colorsFactory := colors.NewFactory(false)
+	err := UpdateBinaries(slog.New(slog.DiscardHandler), Options{Jobs: 0}, &output, &colorsFactory,
+		&goclitest.TestGoCmdRunner{}, &gobinariestest.TestSuccessDirectoryLister{})
+	assert.EqualError(t, err, "--jobs must be at least 1, got 0")
+}
+
+// gofumpt's install waits until third's install has started: a sequential
+// implementation times out (2 s), prints ❌ for gofumpt and fails the golden.
+func TestParallelInstallsOverlapAndPrintInOrder(t *testing.T) {
+	_, _, third, responses := threeBinaries()
+	thirdStarted := make(chan struct{})
+	var once sync.Once
+	responses[3].WaitFor = thirdStarted // gofumpt install
+	cmdRunner := goclitest.TestGoCmdRunner{
+		Responses: responses,
+		OnRun: func(args []string) {
+			if slices.Equal(args, []string{"install", third.Binary.PathURL + "@" + third.Binary.LatestVersion}) {
+				once.Do(func() { close(thirdStarted) })
+			}
+		},
+	}
+	var output bytes.Buffer
+	lister := gobinariestest.TestSuccessDirectoryLister{Entries: []string{"gofumpt", "shfmt", "third"}}
+	colorsFactory := colors.NewFactory(false)
+
+	err := UpdateBinaries(slog.New(slog.DiscardHandler), Options{Jobs: 3}, &output, &colorsFactory, &cmdRunner, &lister)
+
+	assert.EqualError(t, err, "could not install 1 package(s)")
+	assert.Equal(t, strings.TrimSpace(threeBinariesOutput), strings.TrimSpace(output.String()))
+}
+
+func TestSingleJobInstallsInInputOrder(t *testing.T) {
+	gofumpt, shfmt, third, responses := threeBinaries()
+	var mu sync.Mutex
+	var installs []string
+	cmdRunner := goclitest.TestGoCmdRunner{
+		Responses: responses,
+		OnRun: func(args []string) {
+			if args[0] == "install" {
+				mu.Lock()
+				defer mu.Unlock()
+				installs = append(installs, args[len(args)-1])
+			}
+		},
+	}
+	var output bytes.Buffer
+	lister := gobinariestest.TestSuccessDirectoryLister{Entries: []string{"gofumpt", "shfmt", "third"}}
+	colorsFactory := colors.NewFactory(false)
+
+	err := UpdateBinaries(slog.New(slog.DiscardHandler), Options{Jobs: 1}, &output, &colorsFactory, &cmdRunner, &lister)
+
+	assert.EqualError(t, err, "could not install 1 package(s)")
+	assert.Equal(t, strings.TrimSpace(threeBinariesOutput), strings.TrimSpace(output.String()))
+	assert.Equal(t, []string{
+		gofumpt.Binary.PathURL + "@" + gofumpt.Binary.LatestVersion,
+		shfmt.Binary.PathURL + "@" + shfmt.Binary.LatestVersion,
+		third.Binary.PathURL + "@" + third.Binary.LatestVersion,
+	}, installs)
+}
+
+func TestIntrospectionFailureExitCodes(t *testing.T) {
+	gofumpt := gobinariestest.GetGofumptMockBinary()
+	responses := []goclitest.MockResponse{
+		gobinMockResponse(),
+		gobinariestest.GetModuleInfoMockResponse(gofumpt),
+		gobinariestest.GetLatestVersionMockResponse(gofumpt.Binary),
+		scriptMockResponse(),
+		notesMockResponse(),
+		brokenMockResponse(),
+		startFailureMockResponse(),
+	}
+	cases := []struct {
+		name       string
+		listed     []string // GOBIN listing
+		requested  []string // CLI arguments
+		wantErr    string   // "" = success
+		wantOutput string   // substring
+	}{
+		{"non-Go file in GOBIN is skipped", []string{"script.sh", "gofumpt"}, nil, "", "Skipping script.sh: not a Go binary"},
+		{"non-executable file in GOBIN is skipped", []string{"notes.txt", "gofumpt"}, nil, "", "Skipping notes.txt: not a Go binary"},
+		{"requested non-Go file fails", nil, []string{"script.sh"}, "could not inspect 1 binary(ies)", "could not introspect binary script.sh"},
+		{"requested missing binary fails", nil, []string{"missing", "gofumpt"}, "could not inspect 1 binary(ies)", "could not introspect binary missing"},
+		{"other GOBIN failure fails", []string{"broken", "gofumpt"}, nil, "could not inspect 1 binary(ies)", "could not introspect binary broken"},
+		{"go failing to start fails", []string{"unlucky", "gofumpt"}, nil, "could not inspect 1 binary(ies)", "too many open files"},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			var output bytes.Buffer
+			lister := gobinariestest.TestSuccessDirectoryLister{Entries: c.listed}
+			cmdRunner := goclitest.TestGoCmdRunner{Responses: responses}
+			colorsFactory := colors.NewFactory(false)
+			options := Options{DryRun: true, Jobs: 4, BinariesToUpdate: c.requested}
+
+			err := UpdateBinaries(slog.New(slog.DiscardHandler), options, &output, &colorsFactory, &cmdRunner, &lister)
+
+			if c.wantErr == "" {
+				assert.NoError(t, err)
+			} else {
+				assert.EqualError(t, err, c.wantErr)
+			}
+			assert.Contains(t, output.String(), c.wantOutput)
+		})
+	}
+}
+
+func TestInspectAndInstallErrorsAreJoined(t *testing.T) {
+	gofumpt := gobinariestest.GetGofumptMockBinary()
+	gofumpt.Binary.LatestVersion = "v0.4.0"
+	var output bytes.Buffer
+	cmdRunner := goclitest.TestGoCmdRunner{Responses: []goclitest.MockResponse{
+		gobinMockResponse(),
+		gobinariestest.GetModuleInfoMockResponse(gofumpt),
+		gobinariestest.GetLatestVersionMockResponse(gofumpt.Binary),
+		updateMockResponse(gofumpt.Binary, "boom", errors.New("exit status 1")),
+	}}
+	colorsFactory := colors.NewFactory(false)
+	options := Options{Jobs: 4, BinariesToUpdate: []string{"missing", "gofumpt"}}
+
+	err := UpdateBinaries(slog.New(slog.DiscardHandler), options, &output, &colorsFactory, &cmdRunner, &gobinariestest.TestSuccessDirectoryLister{})
+
+	assert.EqualError(t, err, "could not inspect 1 binary(ies)\ncould not install 1 package(s)")
+}
+
+func TestDuplicateBinaryNamesAreUpdatedOnce(t *testing.T) {
+	gofumpt := gobinariestest.GetGofumptMockBinary()
+	shfmt := gobinariestest.GetShfmtMockBinary()
+	var installs atomic.Int32
+	cmdRunner := goclitest.TestGoCmdRunner{
+		Responses: []goclitest.MockResponse{
+			gobinMockResponse(),
+			gobinariestest.GetModuleInfoMockResponse(gofumpt),
+			gobinariestest.GetLatestVersionMockResponse(gofumpt.Binary),
+			updateMockResponse(gofumpt.Binary, "", nil),
+			gobinariestest.GetModuleInfoMockResponse(shfmt),
+			gobinariestest.GetLatestVersionMockResponse(shfmt.Binary),
+			updateMockResponse(shfmt.Binary, "", nil),
+		},
+		OnRun: func(args []string) {
+			if args[0] == "install" {
+				installs.Add(1)
+			}
+		},
+	}
+	var output bytes.Buffer
+	colorsFactory := colors.NewFactory(false)
+	options := Options{ForceReinstall: true, Jobs: 4, BinariesToUpdate: []string{"shfmt", "gofumpt", "shfmt"}}
+
+	err := UpdateBinaries(slog.New(slog.DiscardHandler), options, &output, &colorsFactory, &cmdRunner, &gobinariestest.TestSuccessDirectoryLister{})
+
+	require.NoError(t, err)
+	assert.Equal(t, int32(2), installs.Load())
+	assert.Equal(t, strings.TrimSpace(`
+Binary       Current version      Status
+shfmt        v3.4.2               up-to-date
+gofumpt      v0.3.0               up-to-date
+
+Force-reinstalling shfmt v3.4.2 ... ✅
+
+Force-reinstalling gofumpt v0.3.0 ... ✅
+`), strings.TrimSpace(output.String()))
+}
+
+// overlapRunner records the most installs running at the same time.
+type overlapRunner struct {
+	inner gocli.GoCmdRunner
+	state *overlapState
+}
+
+type overlapState struct {
+	mu          sync.Mutex
+	inFlight    int
+	maxInFlight int
+}
+
+func (r *overlapRunner) RunGoCommand(args ...string) (string, error) {
+	if args[0] == "install" {
+		r.state.mu.Lock()
+		r.state.inFlight++
+		r.state.maxInFlight = max(r.state.maxInFlight, r.state.inFlight)
+		r.state.mu.Unlock()
+		time.Sleep(20 * time.Millisecond)
+		defer func() {
+			r.state.mu.Lock()
+			r.state.inFlight--
+			r.state.mu.Unlock()
+		}()
+	}
+
+	return r.inner.RunGoCommand(args...)
+}
+
+func (r *overlapRunner) RunGoCommandStdout(args ...string) (string, error) {
+	return r.inner.RunGoCommandStdout(args...)
+}
+
+func (r *overlapRunner) WithDir(dir string) gocli.GoCmdRunner {
+	return &overlapRunner{inner: r.inner.WithDir(dir), state: r.state}
+}
+
+// Installs of binaries that go install writes to the same file (a renamed
+// copy of a binary, a build with other tags, or a package whose name differs
+// only in case, which is the same file on Windows and macOS) must not run
+// concurrently.
+func TestInstallsWritingTheSameExecutableDoNotOverlap(t *testing.T) {
+	gofumpt := gobinariestest.GetGofumptMockBinary()
+	gofumpt.Binary.LatestVersion = "v0.4.0"
+	renamed := gofumpt
+	renamed.Binary.Name = "gofumpt-old"
+	renamed.Binary.Path = filepath.Join(gobinariestest.GOBIN, renamed.Binary.Name)
+	tagged := gofumpt
+	tagged.Binary.Name = "gofumpt-tagged"
+	tagged.Binary.Path = filepath.Join(gobinariestest.GOBIN, tagged.Binary.Name)
+	tagged.ModuleInfo += "\tbuild\t-tags=extra\n"
+	upper := gobinariestest.MockBinary{
+		Binary: gobinaries.GoBinary{
+			Name:          "GOFUMPT",
+			ModuleURL:     "example.com/other",
+			PathURL:       "example.com/other/GOFUMPT",
+			Path:          filepath.Join(gobinariestest.GOBIN, "GOFUMPT"),
+			Version:       "v1.0.0",
+			LatestVersion: "v1.1.0",
+		},
+		ModuleInfo: "GOFUMPT: go1.26.0\n\tpath\texample.com/other/GOFUMPT\n\tmod\texample.com/other\tv1.0.0\th1:abc=\n",
+	}
+	inner := &goclitest.TestGoCmdRunner{Responses: []goclitest.MockResponse{
+		gobinariestest.GetModuleInfoMockResponse(upper),
+		gobinariestest.GetLatestVersionMockResponse(upper.Binary),
+		updateMockResponse(upper.Binary, "", nil),
+		gobinMockResponse(),
+		gobinariestest.GetLatestVersionMockResponse(gofumpt.Binary),
+		gobinariestest.GetModuleInfoMockResponse(gofumpt),
+		gobinariestest.GetModuleInfoMockResponse(renamed),
+		gobinariestest.GetModuleInfoMockResponse(tagged),
+		updateMockResponse(gofumpt.Binary, "", nil),
+		{Args: []string{"install", "-tags", "extra", "mvdan.cc/gofumpt@v0.4.0"}},
+	}}
+	state := &overlapState{}
+	var output bytes.Buffer
+	lister := gobinariestest.TestSuccessDirectoryLister{Entries: []string{"gofumpt", "gofumpt-old", "gofumpt-tagged", "GOFUMPT"}}
+	colorsFactory := colors.NewFactory(false)
+
+	err := UpdateBinaries(slog.New(slog.DiscardHandler), Options{Jobs: 4}, &output, &colorsFactory, &overlapRunner{inner, state}, &lister)
+
+	require.NoError(t, err, output.String())
+	assert.Equal(t, 4, strings.Count(output.String(), "✅"), output.String())
+	assert.Equal(t, 1, state.maxInFlight, "installs of the same executable overlapped")
+}
+
+func TestExecutableName(t *testing.T) {
+	cases := map[string]string{
+		"mvdan.cc/gofumpt":                "gofumpt",
+		"mvdan.cc/sh/v3/cmd/shfmt":        "shfmt",
+		"github.com/example/tool/v2":      "tool",
+		"github.com/example/tool/v1":      "v1",
+		"github.com/example/tool/v0":      "v0",
+		"github.com/example/tool/v2beta":  "v2beta",
+		"github.com/example/tool/cmd/v10": "cmd",
+		"command-line-arguments":          "command-line-arguments",
+	}
+	for pathURL, want := range cases {
+		assert.Equal(t, want, executableName(pathURL), pathURL)
+	}
+}
+
+func TestRequestedDirectoryFails(t *testing.T) {
+	gobin := t.TempDir()
+	require.NoError(t, os.Mkdir(filepath.Join(gobin, "subdir"), 0o755))
+	var output bytes.Buffer
+	cmdRunner := goclitest.TestGoCmdRunner{Responses: []goclitest.MockResponse{
+		{Args: []string{"env", "GOBIN"}, Output: gobin},
+	}}
+	colorsFactory := colors.NewFactory(false)
+	options := Options{DryRun: true, Jobs: 4, BinariesToUpdate: []string{"subdir"}}
+
+	err := UpdateBinaries(slog.New(slog.DiscardHandler), options, &output, &colorsFactory, &cmdRunner, &gobinariestest.TestSuccessDirectoryLister{})
+
+	assert.EqualError(t, err, "could not inspect 1 binary(ies)")
+	assert.Contains(t, output.String(), "is not a regular file")
 }
