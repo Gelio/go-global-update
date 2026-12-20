@@ -1,0 +1,56 @@
+name: Release Please
+# Keeps a release pull request open with the next version and its changelog,
+# built from the Conventional Commits merged to main. Merging that pull request
+# tags the release and publishes it on GitHub. There are no binaries to build:
+# users install with `go install`, which reads the tag.
+on:
+  push:
+    branches:
+      - main
+  # Merges made with GITHUB_TOKEN (Dependabot auto-merge) do not trigger push
+  # workflows, so a daily run picks them up
+  schedule:
+    - cron: "17 6 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# Never run two at once, so they cannot race to update the same release PR
+concurrency:
+  group: release-please
+  cancel-in-progress: false
+
+jobs:
+  release-please:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    # Only from main, so a manual run started on another branch does not
+    # release from it (the real guard is that only collaborators with write
+    # access can dispatch workflows or push branches)
+    if:
+      github.repository == 'Gelio/go-global-update' && github.ref ==
+      'refs/heads/main'
+    steps:
+      # Use a GitHub App token, not GITHUB_TOKEN: workflow runs for a pull
+      # request opened with GITHUB_TOKEN wait for manual approval, and tags and
+      # releases created with it trigger no workflows. With the app token the
+      # release PR runs the required checks on its own.
+      - uses: actions/create-github-app-token@acaece7d8da19e4b5d04e168913c70a76932682e # v3.5.0
+        id: app-token
+        with:
+          client-id: ${{ secrets.RELEASE_BOT_CLIENT_ID }}
+          private-key: ${{ secrets.RELEASE_BOT_PRIVATE_KEY }}
+          permission-contents: write
+          # Also covers the labels release-please puts on its pull request
+          permission-pull-requests: write
+          # Tagging a commit whose .github/workflows differ from main's (e.g.
+          # a Dependabot Actions bump merged right after the release PR)
+          # needs this
+          permission-workflows: write
+
+      - uses: googleapis/release-please-action@27f1e904f8f8f51ba798e71484ab92895a74d0dc # v5.0.4
+        with:
+          token: ${{ steps.app-token.outputs.token }}
+          config-file: release-please-config.json
+          manifest-file: .release-please-manifest.json
