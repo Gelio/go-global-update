@@ -148,8 +148,10 @@ the release pull request they lead to does not. A maintainer merges it by hand,
 like any other release.
 
 The release workflow needs the `gelio-release-bot` GitHub App and its
-`RELEASE_BOT_CLIENT_ID` and `RELEASE_BOT_PRIVATE_KEY` Actions secrets. Its
-token, unlike `GITHUB_TOKEN`, makes the release pull request run the required
-checks without manual approval. The app needs write access to contents, pull
-requests and workflows. Settings live in
+`RELEASE_BOT_CLIENT_ID` and `RELEASE_BOT_PRIVATE_KEY` secrets. Store them as
+secrets of the `release` environment, which only protected branches (`main`) can
+use, and not as repository secrets: workflows on any branch can read repository
+secrets. Its token, unlike `GITHUB_TOKEN`, makes the release pull request run
+the required checks without manual approval. The app needs write access to
+contents, pull requests and workflows. Settings live in
 [release-please-config.json](release-please-config.json).

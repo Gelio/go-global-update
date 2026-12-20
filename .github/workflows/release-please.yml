@@ -23,7 +23,11 @@ concurrency:
 
 jobs:
   release-please:
-    runs-on: ubuntu-latest
+    name: release-please
+    runs-on: ubuntu-26.04
+    # The app's secrets live in this environment, which only main can deploy
+    # to, so a workflow running on any other branch cannot read them
+    environment: release
     timeout-minutes: 10
     # Only from main, so a manual run started on another branch does not
     # release from it (the real guard is that only collaborators with write
