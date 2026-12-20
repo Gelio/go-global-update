@@ -54,7 +54,10 @@ Entries for v0.2.5 and earlier use the previous section headings.
 [Dependabot](.github/dependabot.yml) opens weekly pull requests for Go modules,
 GitHub Actions, and npm packages. Minor and patch updates merge automatically
 once the required checks pass. Major updates arrive as separate pull requests
-and need a manual review and merge.
+and need a manual review and merge. So do updates to the actions that receive
+the app key (`actions/create-github-app-token`, `dependabot/fetch-metadata`,
+`googleapis/release-please-action`), so a new version of them is reviewed before
+it becomes trusted.
 
 The [auto-merge workflow](.github/workflows/dependabot-auto-merge.yml) merges
 with the `gelio-release-bot` GitHub App. It runs on `pull_request_target`, which

@@ -46,11 +46,16 @@ jobs:
         id: metadata
 
       # --match-head-commit binds the merge to the commit classified above,
-      # so a later push to the branch cannot ride on this approval
+      # so a later push to the branch cannot ride on this approval.
+      # Updates to actions that receive the app key stay manual, so a new
+      # version of them is reviewed before it becomes trusted on main.
       - name: Enable auto-merge for minor and patch updates
-        if:
-          steps.metadata.outputs.update-type == 'version-update:semver-minor' ||
-          steps.metadata.outputs.update-type == 'version-update:semver-patch'
+        if: |-
+          (steps.metadata.outputs.update-type == 'version-update:semver-minor' ||
+           steps.metadata.outputs.update-type == 'version-update:semver-patch') &&
+          !contains(steps.metadata.outputs.dependency-names, 'actions/create-github-app-token') &&
+          !contains(steps.metadata.outputs.dependency-names, 'dependabot/fetch-metadata') &&
+          !contains(steps.metadata.outputs.dependency-names, 'googleapis/release-please-action')
         run:
           gh pr merge --auto --merge --match-head-commit "$HEAD_SHA" "$PR_URL"
         env:
