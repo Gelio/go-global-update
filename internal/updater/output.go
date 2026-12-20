@@ -11,7 +11,7 @@ import (
 )
 
 // OutputFormatsHelp lists the values -o/--output accepts.
-const OutputFormatsHelp = "table, wide or name"
+const OutputFormatsHelp = "table, wide, json or name"
 
 type outputKind int
 
@@ -19,6 +19,7 @@ const (
 	outputTable outputKind = iota
 	outputWide
 	outputName
+	outputJSON
 )
 
 // OutputFormat is the format of the summary, selected with -o/--output. The
@@ -37,6 +38,8 @@ func ParseOutputFormat(value string) (OutputFormat, error) {
 		return OutputFormat{kind: outputWide}, nil
 	case "name":
 		return OutputFormat{kind: outputName}, nil
+	case "json":
+		return OutputFormat{kind: outputJSON}, nil
 	default:
 		return OutputFormat{}, fmt.Errorf("unknown output format %q (want %s)", value, OutputFormatsHelp)
 	}
@@ -64,6 +67,8 @@ func newSummaryPrinter(
 	switch format.kind {
 	case outputName:
 		return &namePrinter{out: out, errOut: errOut}
+	case outputJSON:
+		return &notesPrinter{errOut: errOut}
 	default:
 		return &tablePrinter{out: out, colors: colorsFactory, wide: format.kind == outputWide}
 	}
@@ -152,6 +157,37 @@ func (p *namePrinter) print(results []gobinaries.IntrospectionResult, skipNotGo 
 	_ = printNotes(p.errOut, notes)
 
 	return nil
+}
+
+// notesPrinter prints only the notes, to errOut, for the formats that render
+// the report after the installs. Failing to write them is ignored, as for the
+// install log.
+type notesPrinter struct {
+	errOut io.Writer
+}
+
+func (p *notesPrinter) print(results []gobinaries.IntrospectionResult, skipNotGo bool) error {
+	var notes []string
+	for _, result := range results {
+		if note, ok := inspectionNote(result, skipNotGo); ok {
+			notes = append(notes, note)
+		}
+	}
+
+	_ = printNotes(p.errOut, notes)
+
+	return nil
+}
+
+// renderReport prints the report to out in the formats that render it, after
+// the installs.
+func (f OutputFormat) renderReport(out io.Writer, report *Report) error {
+	switch f.kind {
+	case outputJSON:
+		return renderJSON(out, report)
+	default:
+		return nil
+	}
 }
 
 // inspectionNote returns the note printed instead of a row for a binary that

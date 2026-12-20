@@ -32,8 +32,8 @@ type Options struct {
 	Jobs int
 }
 
-// plannedInstall is a binary to install. reportIndex is its index in the
-// introspection results.
+// plannedInstall is a binary to install. reportIndex is its index in
+// Report.Binaries.
 type plannedInstall struct {
 	binary        gobinaries.GoBinary
 	targetVersion string
@@ -105,12 +105,16 @@ func UpdateBinaries(
 		inspectErr = fmt.Errorf("could not inspect %d binary(ies)", failed)
 	}
 
+	report := newReport(gobin, options.DryRun, options.ForceReinstall, skipNotGo, introspectionResults)
+
 	var installErr error
 	if !options.DryRun {
-		installErr = updateBinaries(introspectionResults, &gobinCLI, installLog, colorsFactory, options)
+		installErr = updateBinaries(introspectionResults, &gobinCLI, installLog, colorsFactory, options, report)
 	}
 
-	return errors.Join(inspectErr, installErr)
+	renderErr := options.Output.renderReport(out, report)
+
+	return errors.Join(inspectErr, installErr, renderErr)
 }
 
 func isSkippedNotGo(result gobinaries.IntrospectionResult, skipNotGo bool) bool {
@@ -155,6 +159,7 @@ func updateBinaries(
 	out io.Writer,
 	colorsFactory *colors.DecoratorFactory,
 	options Options,
+	report *Report,
 ) error {
 	var upgradeErrors []error
 	var binariesToUpdate []plannedInstall
@@ -167,10 +172,14 @@ func updateBinaries(
 	binaryNameFormatter := colorsFactory.NewDecorator(color.FgCyan)
 	faintFormatter := colorsFactory.NewDecorator(color.Faint)
 
-	for i, result := range introspectionResults {
+	// reportIndex is the binary's index in report.Binaries, which holds the
+	// results without an error.
+	reportIndex := -1
+	for _, result := range introspectionResults {
 		if result.Error != nil {
 			continue
 		}
+		reportIndex++
 		binary := result.Binary
 		plan := planUpdate(binary, options.ForceReinstall)
 
@@ -182,7 +191,7 @@ func updateBinaries(
 			binariesToUpdate = append(binariesToUpdate, plannedInstall{
 				binary:        binary,
 				targetVersion: plan.targetVersion,
-				reportIndex:   i,
+				reportIndex:   reportIndex,
 			})
 
 		case ActionSkip:
@@ -298,10 +307,16 @@ func updateBinaries(
 			fmt.Fprintln(out, "✅")
 		}
 
+		var problems []CommonUpdateProblem
+		if len(upgradeOutput) > 0 {
+			problems = FindCommonUpdateProblems(upgradeOutput)
+		}
+		report.setInstall(p, upgradeOutput, err, problems)
+
 		if len(upgradeOutput) > 0 && (options.Verbose || err != nil) {
 			fmt.Fprintln(out, upgradeOutput)
 
-			for _, problem := range FindCommonUpdateProblems(upgradeOutput) {
+			for _, problem := range problems {
 				if hint := problem.Hint(upgradeOutput); hint != "" {
 					fmt.Fprintf(out, "    %s\n", hint)
 				}

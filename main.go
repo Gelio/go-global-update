@@ -56,7 +56,8 @@ Examples:
 
 go-global-update gofumpt gopls shfmt
 go-global-update --dry-run
-go-global-update -n -o wide`,
+go-global-update -n -o wide
+go-global-update -n -o json`,
 		Description: `By default it will update all upgradable binaries in GOBIN.
 If arguments are provided, only those binaries will be updated.`,
 		Version:                versionFromBuildInfo(debug.ReadBuildInfo()),

@@ -2,6 +2,7 @@ package updater
 
 import (
 	"bytes"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -697,6 +698,202 @@ func gofumptUpgradeRunner() (*goclitest.TestGoCmdRunner, *atomic.Int32) {
 			}
 		},
 	}, installs
+}
+
+// hookRunner calls after once a go command has returned.
+type hookRunner struct {
+	inner gocli.GoCmdRunner
+	after func(args []string)
+}
+
+func (r *hookRunner) RunGoCommand(args ...string) (string, error) {
+	defer r.after(args)
+	return r.inner.RunGoCommand(args...)
+}
+
+func (r *hookRunner) RunGoCommandStdout(args ...string) (string, error) {
+	defer r.after(args)
+	return r.inner.RunGoCommandStdout(args...)
+}
+
+func (r *hookRunner) WithDir(dir string) gocli.GoCmdRunner {
+	return &hookRunner{inner: r.inner.WithDir(dir), after: r.after}
+}
+
+type jsonReport struct {
+	Binaries []struct {
+		Name    string
+		Action  string
+		Install *struct {
+			TargetVersion string
+			Succeeded     bool
+			Output        string
+		}
+	}
+	Errors  []struct{ Name string }
+	Skipped []struct{ Name string }
+}
+
+func decodeReport(t *testing.T, data string) jsonReport {
+	t.Helper()
+	var report jsonReport
+	require.NoError(t, json.Unmarshal([]byte(data), &report), data)
+	return report
+}
+
+// Installs finish out of order: each outcome must still land on its binary.
+func TestJSONAttributesOutOfOrderInstalls(t *testing.T) {
+	gofumpt := gobinariestest.GetGofumptMockBinary()
+	gofumpt.Binary.LatestVersion = "v0.4.0"
+	shfmt := gobinariestest.GetShfmtMockBinary()
+	shfmt.Binary.LatestVersion = "v3.4.3"
+	upToDate := mockBinary("current", "example.com/current", "example.com/current", "v1.0.0", "v1.0.0", "")
+	gofumptDone := make(chan struct{})
+	shfmtInstall := updateMockResponse(shfmt.Binary, "boom", errors.New("exit status 1"))
+	shfmtInstall.WaitFor = gofumptDone
+	var shfmtInstalled atomic.Bool
+	inner := &goclitest.TestGoCmdRunner{Responses: []goclitest.MockResponse{
+		gobinMockResponse(),
+		gobinariestest.GetModuleInfoMockResponse(gofumpt),
+		gobinariestest.GetLatestVersionMockResponse(gofumpt.Binary),
+		updateMockResponse(gofumpt.Binary, "installed gofumpt", nil),
+		gobinariestest.GetModuleInfoMockResponse(shfmt),
+		gobinariestest.GetLatestVersionMockResponse(shfmt.Binary),
+		shfmtInstall,
+		gobinariestest.GetModuleInfoMockResponse(upToDate),
+		gobinariestest.GetLatestVersionMockResponse(upToDate.Binary),
+		notesMockResponse(),
+	}}
+	runner := &hookRunner{inner: inner, after: func(args []string) {
+		switch {
+		case slices.Equal(args, []string{"install", "mvdan.cc/gofumpt@v0.4.0"}):
+			assert.False(t, shfmtInstalled.Load(), "shfmt must finish after gofumpt")
+			close(gofumptDone)
+		case args[0] == "install":
+			shfmtInstalled.Store(true)
+		}
+	}}
+	var out, errOut syncBuffer
+	lister := gobinariestest.TestSuccessDirectoryLister{Entries: []string{"missing", "current", "shfmt", "notes.txt", "gofumpt"}}
+	colorsFactory := colors.NewFactory(false)
+	options := Options{Jobs: 4, Output: mustParseOutputFormat(t, "json")}
+
+	err := UpdateBinaries(slog.New(slog.DiscardHandler), options, &out, &errOut, &colorsFactory, runner, &lister)
+
+	assert.EqualError(t, err, "could not inspect 1 binary(ies)\ncould not install 1 package(s)")
+	report := decodeReport(t, out.String())
+	require.Len(t, report.Binaries, 3)
+	assert.Equal(t, "current", report.Binaries[0].Name)
+	assert.Equal(t, "none", report.Binaries[0].Action)
+	assert.Nil(t, report.Binaries[0].Install)
+	assert.Equal(t, "shfmt", report.Binaries[1].Name)
+	require.NotNil(t, report.Binaries[1].Install)
+	assert.False(t, report.Binaries[1].Install.Succeeded)
+	assert.Equal(t, "boom", report.Binaries[1].Install.Output)
+	assert.Equal(t, "v3.4.3", report.Binaries[1].Install.TargetVersion)
+	assert.Equal(t, "gofumpt", report.Binaries[2].Name)
+	require.NotNil(t, report.Binaries[2].Install)
+	assert.True(t, report.Binaries[2].Install.Succeeded)
+	assert.Equal(t, "installed gofumpt", report.Binaries[2].Install.Output)
+	require.Len(t, report.Errors, 1)
+	assert.Equal(t, "missing", report.Errors[0].Name)
+	require.Len(t, report.Skipped, 1)
+	assert.Equal(t, "notes.txt", report.Skipped[0].Name)
+	assert.Contains(t, errOut.String(), "Upgrading shfmt to v3.4.3 ... ❌")
+}
+
+func TestJSONDryRunNoInstalls(t *testing.T) {
+	gofumpt := gobinariestest.GetGofumptMockBinary()
+	gofumpt.Binary.LatestVersion = "v0.4.0"
+	cmdRunner := goclitest.TestGoCmdRunner{
+		Responses: []goclitest.MockResponse{
+			gobinMockResponse(),
+			gobinariestest.GetModuleInfoMockResponse(gofumpt),
+			gobinariestest.GetLatestVersionMockResponse(gofumpt.Binary),
+		},
+		OnRun: func(args []string) {
+			assert.NotEqual(t, "install", args[0], "dry-run must not install")
+		},
+	}
+	var out, errOut bytes.Buffer
+	lister := gobinariestest.TestSuccessDirectoryLister{Entries: []string{"gofumpt"}}
+	colorsFactory := colors.NewFactory(false)
+	options := Options{DryRun: true, Jobs: 4, Output: mustParseOutputFormat(t, "json")}
+
+	err := UpdateBinaries(slog.New(slog.DiscardHandler), options, &out, &errOut, &colorsFactory, &cmdRunner, &lister)
+
+	require.NoError(t, err)
+	report := decodeReport(t, out.String())
+	require.Len(t, report.Binaries, 1)
+	assert.Equal(t, "upgrade", report.Binaries[0].Action)
+	assert.Nil(t, report.Binaries[0].Install)
+	assert.Empty(t, errOut.String())
+}
+
+func TestJSONOnFatalErrorIsEmpty(t *testing.T) {
+	cmdRunner := goclitest.TestGoCmdRunner{Responses: []goclitest.MockResponse{
+		{Args: []string{"env", "GOBIN"}, Output: "go: bad env", Error: errors.New("exit status 1")},
+	}}
+	var out, errOut bytes.Buffer
+	colorsFactory := colors.NewFactory(false)
+	options := Options{Jobs: 4, Output: mustParseOutputFormat(t, "json")}
+
+	err := UpdateBinaries(slog.New(slog.DiscardHandler), options, &out, &errOut, &colorsFactory, &cmdRunner,
+		&gobinariestest.TestSuccessDirectoryLister{})
+
+	assert.ErrorContains(t, err, "could not determine GOBIN path")
+	assert.Empty(t, out.String())
+}
+
+// A failing stderr loses only the notes and the install log: the report is
+// complete, the installs run and the run succeeds.
+func TestJSONStderrWriteErrorIsIgnored(t *testing.T) {
+	cmdRunner, installs := gofumptUpgradeRunner()
+	cmdRunner.Responses = append(cmdRunner.Responses, notesMockResponse())
+	var out bytes.Buffer
+	lister := gobinariestest.TestSuccessDirectoryLister{Entries: []string{"notes.txt", "gofumpt"}}
+	colorsFactory := colors.NewFactory(false)
+	options := Options{Jobs: 4, Output: mustParseOutputFormat(t, "json")}
+
+	err := UpdateBinaries(slog.New(slog.DiscardHandler), options, &out, failingWriter{}, &colorsFactory, cmdRunner, &lister)
+
+	require.NoError(t, err)
+	assert.Equal(t, int32(1), installs.Load())
+	report := decodeReport(t, out.String())
+	require.Len(t, report.Binaries, 1)
+	require.NotNil(t, report.Binaries[0].Install)
+	assert.True(t, report.Binaries[0].Install.Succeeded)
+	require.Len(t, report.Skipped, 1)
+	assert.Equal(t, "notes.txt", report.Skipped[0].Name)
+}
+
+func TestJSONWriteErrorJoined(t *testing.T) {
+	gofumpt := gobinariestest.GetGofumptMockBinary()
+	gofumpt.Binary.LatestVersion = "v0.4.0"
+	var installs atomic.Int32
+	cmdRunner := goclitest.TestGoCmdRunner{
+		Responses: []goclitest.MockResponse{
+			gobinMockResponse(),
+			gobinariestest.GetModuleInfoMockResponse(gofumpt),
+			gobinariestest.GetLatestVersionMockResponse(gofumpt.Binary),
+			updateMockResponse(gofumpt.Binary, "", nil),
+		},
+		OnRun: func(args []string) {
+			if args[0] == "install" {
+				installs.Add(1)
+			}
+		},
+	}
+	var errOut bytes.Buffer
+	lister := gobinariestest.TestSuccessDirectoryLister{Entries: []string{"gofumpt"}}
+	colorsFactory := colors.NewFactory(false)
+	options := Options{Jobs: 4, Output: mustParseOutputFormat(t, "json")}
+
+	err := UpdateBinaries(slog.New(slog.DiscardHandler), options, failingWriter{}, &errOut, &colorsFactory, &cmdRunner, &lister)
+
+	assert.ErrorContains(t, err, "broken pipe")
+	assert.Equal(t, int32(1), installs.Load())
+	assert.Contains(t, errOut.String(), "Upgrading gofumpt to v0.4.0 ... ✅")
 }
 
 // threeBinaries: gofumpt and third succeed, shfmt fails with output "boom".

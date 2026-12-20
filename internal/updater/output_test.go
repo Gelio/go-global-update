@@ -26,11 +26,16 @@ func TestParseOutputFormat(t *testing.T) {
 	assert.Equal(t, outputName, name.kind)
 	assert.True(t, name.IsMachine())
 
-	for _, value := range []string{"yaml", "json", "go-template", "TABLE"} {
+	jsonFormat, err := ParseOutputFormat("json")
+	require.NoError(t, err)
+	assert.Equal(t, outputJSON, jsonFormat.kind)
+	assert.True(t, jsonFormat.IsMachine())
+
+	for _, value := range []string{"yaml", "go-template", "TABLE"} {
 		t.Run(value, func(t *testing.T) {
 			_, err := ParseOutputFormat(value)
 			assert.EqualError(t, err,
-				`unknown output format "`+value+`" (want table, wide or name)`)
+				`unknown output format "`+value+`" (want table, wide, json or name)`)
 		})
 	}
 }

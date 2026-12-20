@@ -1,10 +1,13 @@
 package main
 
 import (
+	"encoding/json"
 	"flag"
 	"os"
 	"path/filepath"
 	"runtime"
+	"strconv"
+	"strings"
 	"testing"
 
 	"github.com/rogpeppe/go-internal/goproxytest"
@@ -54,6 +57,9 @@ func TestScripts(t *testing.T) {
 		RequireExplicitExec: true,
 		RequireUniqueNames:  true,
 		UpdateScripts:       *update,
+		Cmds: map[string]func(ts *testscript.TestScript, neg bool, args []string){
+			"jsonget": jsonget,
+		},
 		Setup: func(env *testscript.Env) error {
 			gobin := filepath.Join(env.WorkDir, "gobin")
 			env.Setenv("GOBIN", gobin)
@@ -74,4 +80,57 @@ func TestScripts(t *testing.T) {
 	}
 
 	testscript.Run(t, params)
+}
+
+// jsonget FILE PATH WANT decodes the JSON in FILE (stdout and stderr are the
+// last command's output) and compares the value at PATH with WANT. PATH is a
+// dotted list of object keys and array indexes, such as
+// binaries.0.install.succeeded. Strings compare as is; other values compare
+// as JSON (null, true, 1).
+func jsonget(ts *testscript.TestScript, neg bool, args []string) {
+	if len(args) != 3 {
+		ts.Fatalf("usage: jsonget FILE PATH WANT")
+	}
+	file, path, want := args[0], args[1], args[2]
+
+	var value any
+	if err := json.Unmarshal([]byte(ts.ReadFile(file)), &value); err != nil {
+		ts.Fatalf("%s is not valid JSON: %v", file, err)
+	}
+
+	for _, key := range strings.Split(path, ".") {
+		switch node := value.(type) {
+		case map[string]any:
+			v, ok := node[key]
+			if !ok {
+				ts.Fatalf("%s: no key %q", path, key)
+			}
+			value = v
+		case []any:
+			i, err := strconv.Atoi(key)
+			if err != nil || i < 0 || i >= len(node) {
+				ts.Fatalf("%s: index %q out of range (length %d)", path, key, len(node))
+			}
+			value = node[i]
+		default:
+			ts.Fatalf("%s: cannot look up %q in %v", path, key, value)
+		}
+	}
+
+	got, ok := value.(string)
+	if !ok {
+		data, err := json.Marshal(value)
+		ts.Check(err)
+		got = string(data)
+	}
+
+	if neg {
+		if got == want {
+			ts.Fatalf("%s is %q, want anything else", path, got)
+		}
+		return
+	}
+	if got != want {
+		ts.Fatalf("%s is %q, want %q", path, got, want)
+	}
 }

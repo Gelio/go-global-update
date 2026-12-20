@@ -1,0 +1,213 @@
+{
+  "schemaVersion": 1,
+  "dryRun": false,
+  "gobin": "/home/test/go/bin",
+  "binaries": [
+    {
+      "name": "gofumpt",
+      "path": "/home/test/go/bin/gofumpt",
+      "package": "mvdan.cc/gofumpt",
+      "module": "mvdan.cc/gofumpt",
+      "version": "v0.3.0",
+      "latestVersion": "v0.3.0",
+      "status": "up-to-date",
+      "builtFromSource": false,
+      "buildTags": [],
+      "action": "reinstall",
+      "skipReason": "",
+      "problems": [],
+      "install": {
+        "executable": "gofumpt",
+        "targetVersion": "v0.3.0",
+        "succeeded": true,
+        "error": "",
+        "output": ""
+      }
+    },
+    {
+      "name": "gofumpt-old",
+      "path": "/home/test/go/bin/gofumpt-old",
+      "package": "mvdan.cc/gofumpt",
+      "module": "mvdan.cc/gofumpt",
+      "version": "v0.2.0",
+      "latestVersion": "v0.3.0",
+      "status": "can-upgrade",
+      "builtFromSource": false,
+      "buildTags": [],
+      "action": "upgrade",
+      "skipReason": "",
+      "problems": [],
+      "install": {
+        "executable": "gofumpt",
+        "targetVersion": "v0.3.0",
+        "succeeded": true,
+        "error": "",
+        "output": ""
+      }
+    },
+    {
+      "name": "shfmt",
+      "path": "/home/test/go/bin/shfmt",
+      "package": "mvdan.cc/sh/v3/cmd/shfmt",
+      "module": "mvdan.cc/sh/v3",
+      "version": "v3.4.2",
+      "latestVersion": "v3.4.3",
+      "status": "can-upgrade",
+      "builtFromSource": false,
+      "buildTags": [],
+      "action": "upgrade",
+      "skipReason": "",
+      "problems": [],
+      "install": {
+        "executable": "shfmt",
+        "targetVersion": "v3.4.3",
+        "succeeded": true,
+        "error": "",
+        "output": "go: downloading mvdan.cc/sh/v3 v3.4.3"
+      }
+    },
+    {
+      "name": "gopls",
+      "path": "/home/test/go/bin/gopls",
+      "package": "golang.org/x/tools/gopls",
+      "module": "golang.org/x/tools/gopls",
+      "version": "v0.17.0",
+      "latestVersion": "v0.16.2",
+      "status": "ahead",
+      "builtFromSource": false,
+      "buildTags": [],
+      "action": "skip",
+      "skipReason": "newer-than-latest",
+      "problems": [],
+      "install": null
+    },
+    {
+      "name": "odd",
+      "path": "/home/test/go/bin/odd",
+      "package": "example.com/odd",
+      "module": "example.com/odd",
+      "version": "v1.0.0",
+      "latestVersion": "latest-ish",
+      "status": "unknown",
+      "builtFromSource": false,
+      "buildTags": [],
+      "action": "skip",
+      "skipReason": "unknown-latest-version",
+      "problems": [],
+      "install": null
+    },
+    {
+      "name": "built",
+      "path": "/home/test/go/bin/built",
+      "package": "command-line-arguments",
+      "module": "example.com/built",
+      "version": "(devel)",
+      "latestVersion": "",
+      "status": "unknown",
+      "builtFromSource": true,
+      "buildTags": [],
+      "action": "skip",
+      "skipReason": "built-from-source",
+      "problems": [
+        {
+          "code": "E001",
+          "url": "https://github.com/Gelio/go-global-update/blob/main/TROUBLESHOOTING.md#e001---binaries-built-from-source",
+          "hint": ""
+        }
+      ],
+      "install": null
+    },
+    {
+      "name": "vcs",
+      "path": "/home/test/go/bin/vcs",
+      "package": "example.com/vcs",
+      "module": "example.com/vcs",
+      "version": "v0.1.0",
+      "latestVersion": "v0.2.0",
+      "status": "can-upgrade",
+      "builtFromSource": true,
+      "buildTags": [],
+      "action": "skip",
+      "skipReason": "built-from-source",
+      "problems": [
+        {
+          "code": "E001",
+          "url": "https://github.com/Gelio/go-global-update/blob/main/TROUBLESHOOTING.md#e001---binaries-built-from-source",
+          "hint": ""
+        }
+      ],
+      "install": null
+    },
+    {
+      "name": "tagged",
+      "path": "/home/test/go/bin/tagged",
+      "package": "example.com/tagged/cmd/tagged",
+      "module": "example.com/tagged",
+      "version": "v1.0.0",
+      "latestVersion": "v1.1.0",
+      "status": "can-upgrade",
+      "builtFromSource": false,
+      "buildTags": [
+        "a",
+        "b"
+      ],
+      "action": "upgrade",
+      "skipReason": "",
+      "problems": [
+        {
+          "code": "E002",
+          "url": "https://github.com/Gelio/go-global-update/blob/main/TROUBLESHOOTING.md#e002---module-found-but-does-not-contain-package",
+          "hint": ""
+        }
+      ],
+      "install": {
+        "executable": "tagged",
+        "targetVersion": "v1.1.0",
+        "succeeded": false,
+        "error": "exit status 1",
+        "output": "go: example.com/tagged/cmd/tagged@v1.1.0: module example.com/tagged@v1.1.0 found, but does not contain package example.com/tagged/cmd/tagged"
+      }
+    },
+    {
+      "name": "newgo",
+      "path": "/home/test/go/bin/newgo",
+      "package": "example.com/newgo",
+      "module": "example.com/newgo",
+      "version": "v1.0.0",
+      "latestVersion": "v1.1.0",
+      "status": "can-upgrade",
+      "builtFromSource": false,
+      "buildTags": [],
+      "action": "upgrade",
+      "skipReason": "",
+      "problems": [
+        {
+          "code": "E005",
+          "url": "https://github.com/Gelio/go-global-update/blob/main/TROUBLESHOOTING.md#e005---module-requires-a-newer-go-version",
+          "hint": "Go 1.99.0 or newer is required (running go 1.26.0). Upgrade Go, or set GOTOOLCHAIN=auto to let the go command download it."
+        }
+      ],
+      "install": {
+        "executable": "newgo",
+        "targetVersion": "v1.1.0",
+        "succeeded": false,
+        "error": "exit status 1",
+        "output": "go: example.com/newgo@v1.1.0 requires go >= 1.99.0 (running go 1.26.0; GOTOOLCHAIN=local)"
+      }
+    }
+  ],
+  "errors": [
+    {
+      "name": "broken",
+      "path": "/home/test/go/bin/broken",
+      "error": "could not introspect binary broken: could not get module info about /home/test/go/bin/broken: could not retrieve version information about binary /home/test/go/bin/broken: exit status 1\n/home/test/go/bin/broken: permission denied"
+    }
+  ],
+  "skipped": [
+    {
+      "name": "notes.txt",
+      "path": "/home/test/go/bin/notes.txt",
+      "reason": "not-go-binary"
+    }
+  ]
+}
