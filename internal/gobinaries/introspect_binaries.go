@@ -2,39 +2,34 @@ package gobinaries
 
 import (
 	"fmt"
-	"runtime"
 	"sync"
 )
 
 type IntrospectionResult struct {
+	Name   string
 	Binary GoBinary
 	Error  error
 }
 
+// IntrospectBinaries introspects every binary concurrently. The number of
+// concurrent go commands is limited by the introspecter's command runner.
 func IntrospectBinaries(introspecter *Introspecter, binaryNames []string) []IntrospectionResult {
 	results := make([]IntrospectionResult, len(binaryNames))
 
 	var wg sync.WaitGroup
-	semaphore := make(chan struct{}, runtime.GOMAXPROCS(0))
 	for i, binaryName := range binaryNames {
-		i, binaryName := i, binaryName
-
-		wg.Add(1)
-		semaphore <- struct{}{}
-		go func() {
-			defer wg.Done()
-			defer func() { <-semaphore }()
-
+		wg.Go(func() {
 			binary, err := introspecter.Introspect(binaryName)
 			if err != nil {
 				err = fmt.Errorf("could not introspect binary %s: %w", binaryName, err)
 			}
 
 			results[i] = IntrospectionResult{
+				Name:   binaryName,
 				Binary: binary,
 				Error:  err,
 			}
-		}()
+		})
 	}
 	wg.Wait()
 

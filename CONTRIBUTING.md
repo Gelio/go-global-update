@@ -28,29 +28,123 @@ To run `npm` commands you will need [Node](https://nodejs.org/en/) installed,
 which comes bundled with `npm`. Run `npm install` to install the necessary
 dependencies before running those `npm run ...` commands.
 
-## Changelog
+## Tests
 
-[CHANGELOG.md](CHANGELOG.md) is for users. Add new entries under
-`## Unreleased`, using these sections:
+Integration tests are
+[testscript](https://pkg.go.dev/github.com/rogpeppe/go-internal/testscript)
+files in `testdata/script/`, run by `TestScripts` against fixture modules in
+`testdata/mod/`. They run offline against a local module proxy. To add a fixture
+module, add it as `example.com_<name>_<version>.txtar`, replacing each `/` in
+the module path with `_` (e.g. `example.com_hello_v2_v2.0.0.txtar` for
+`example.com/hello/v2` at v2.0.0).
 
-- `### ⚠ Breaking Changes` (only when needed)
-- `### Features`
-- `### Bug Fixes`
-- `### Internal`
+In scripts, write binaries as `$exe` in paths and arguments (`name.exe` on
+Windows), match them as `name(\.exe)?` in regexes, and guard full-output `cmp`
+checks with `[!windows]`.
 
-Only changes in behavior users can observe go under Breaking Changes, Features,
-or Bug Fixes. Anything users cannot see (refactors, dependency updates, CI,
-build and release plumbing, how `--version` is derived) goes under Internal.
+Rewrite the expected output of the golden tests with
+`go test . ./internal/updater -update`. Only these packages define `-update`.
 
-The sections match [Conventional Commits](https://www.conventionalcommits.org/)
-types: `feat` goes under Features, `fix` under Bug Fixes, `!` or
-`BREAKING CHANGE` under Breaking Changes, and every other type under Internal.
-Pick the commit type by its user-visible effect.
+Fuzz a target locally with
+`go test -run '^$' -fuzz '^FuzzParseModuleInfo$' ./internal/gobinaries`. The
+fuzz targets in `internal/gobinaries` cover the `go version -m` parser and the
+version comparison; their seeds also run in a plain `go test`.
 
-Entries for v0.2.5 and earlier use the previous section headings.
+The weekly `Fuzz` workflow fuzzes the same targets in CI. GitHub disables
+scheduled workflows after 60 days without repository activity, so re-enable it
+in the Actions tab when that happens.
+
+## Changelog and commit messages
+
+[CHANGELOG.md](CHANGELOG.md) is for users, and
+[release-please](https://github.com/googleapis/release-please) writes it from
+the commits merged to `main`. Do not edit it by hand. Prettier skips it, since
+release-please writes its own Markdown style. Write commit messages using
+[Conventional Commits](https://www.conventionalcommits.org/): the subject of a
+`feat` or `fix` commit becomes its changelog line, so describe the change as
+users see it.
+
+Commit types map to changelog sections:
+
+- `feat` goes under Features
+- `fix` goes under Bug Fixes
+- `perf` goes under Performance Improvements
+- `revert` goes under Reverts
+- `docs`, `chore`, `ci`, `build`, `test`, `refactor`, and `style` stay out of
+  the changelog
+
+Only changes in behavior users can observe are `feat`, `fix`, or `perf`.
+Anything users cannot see (refactors, development tooling, CI, build and release
+plumbing) uses another type. Pick the commit type by its user-visible effect.
+
+Mark a breaking change with `!` after the type (`feat!: ...`) or a
+`BREAKING CHANGE: <description>` footer. It is listed under
+`⚠ BREAKING CHANGES`.
+
+Entries for v0.3.0 and earlier were written by hand, and entries for v0.2.5 and
+earlier use the previous section headings.
+
+## Dependency updates
+
+[Dependabot](.github/dependabot.yml) opens weekly pull requests for Go modules,
+GitHub Actions, and npm packages. Minor and patch updates merge automatically
+once the required checks pass. Major updates arrive as separate pull requests
+and need a manual review and merge. So do updates to the actions that receive
+the app key (`actions/create-github-app-token`, `dependabot/fetch-metadata`,
+`googleapis/release-please-action`), so a new version of them is reviewed before
+it becomes trusted.
+
+The [auto-merge workflow](.github/workflows/dependabot-auto-merge.yml) merges
+with the `gelio-release-bot` GitHub App. It runs on `pull_request_target`, which
+reads GitHub Actions secrets, not Dependabot secrets, so store
+`RELEASE_BOT_CLIENT_ID` and `RELEASE_BOT_PRIVATE_KEY` under **Settings > Secrets
+and variables > Actions**. GitHub blocks `pull_request_target` in public
+repositories by default, so the repository's Actions policies (**Settings >
+Actions > Policies**) must allow it for this workflow.
+
+Dependabot commits use these prefixes:
+
+- `fix(deps)` for the root Go module, since those dependencies ship in the
+  binary. They appear under Bug Fixes and lead to a patch release.
+- `chore(deps)` for `tools/` and GitHub Actions, and `chore(deps)` or
+  `chore(deps-dev)` for npm, none of which users see
 
 ## Releasing
 
 The version reported by `--version` comes from the Go build info, so there is no
-version string to edit in the code. To release, tag the commit as `vX.Y.Z` and
-add the matching entry to [CHANGELOG.md](CHANGELOG.md).
+version string to edit in the code. A release is a `vX.Y.Z` tag, which
+`go install` picks up, and a GitHub release with the changelog entry.
+
+The [release workflow](.github/workflows/release-please.yml) runs release-please
+on every push to `main` and once a day, which picks up Dependabot merges that do
+not trigger it. It keeps one pull request open, titled `chore: release vX.Y.Z`,
+that collects the unreleased changes: it bumps the version in
+[.release-please-manifest.json](.release-please-manifest.json) and adds the
+changelog entry. Each new `feat`, `fix`, or `perf` commit updates it. A
+maintainer merges it when it is time to release, and the next workflow run tags
+the merge commit and publishes the GitHub release. Before merging, wait until
+the release workflow has finished for the latest push to `main` (or run it by
+hand after a Dependabot merge), so the pull request includes every change; a
+stale one tags commits its changelog leaves out.
+
+release-please picks the next version from the commits since the last release:
+
+- a breaking change bumps the minor version while the version is below 1.0.0
+  (and the major version after that)
+- `feat` bumps the minor version
+- `fix` and `perf` bump the patch version
+
+To release a specific version instead, add a `Release-As: x.y.z` footer to a
+`feat`, `fix`, `perf`, or breaking-change commit. A footer on a hidden type,
+such as `chore`, is ignored.
+
+Dependabot's `fix(deps)` updates of the root Go module merge on their own, but
+the release pull request they lead to does not. A maintainer merges it by hand,
+like any other release.
+
+The release workflow needs the `gelio-release-bot` GitHub App and its
+`RELEASE_BOT_CLIENT_ID` and `RELEASE_BOT_PRIVATE_KEY` Actions secrets. Its
+token, unlike `GITHUB_TOKEN`, makes the release pull request run the required
+checks without manual approval. The app needs write access to contents, pull
+requests and workflows. Settings live in
+[release-please-config.json](release-please-config.json).

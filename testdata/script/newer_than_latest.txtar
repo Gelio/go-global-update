@@ -1,0 +1,12 @@
+# A binary newer than its module's latest version (v1.1.0 retracts itself, so
+# @latest is v1.0.0) is reported and never downgraded, even with --force.
+exec go install example.com/retracted@v1.1.0
+exec go-global-update
+stdout 'retracted(\.exe)?\s+v1.1.0\s+newer than latest v1.0.0'
+! stdout 'Upgrading|reinstalling'
+exec go-global-update --force
+stdout 'Skipping reinstalling retracted(\.exe)?'
+stdout 'The installed version v1.1.0 is newer than the latest version v1.0.0'
+! stdout 'Force-reinstalling'
+exec go version -m $GOBIN/retracted$exe
+stdout 'mod\s+example.com/retracted\s+v1.1.0\s'

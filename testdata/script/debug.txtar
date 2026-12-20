@@ -1,0 +1,12 @@
+# --debug logs go to stderr; stdout keeps only the summary.
+exec go install example.com/hello@v1.0.0
+exec go-global-update --debug --dry-run
+stderr 'DBG found GOBIN path GOBIN='
+stderr 'DBG go command output .*args="\[env GOBIN\]"'
+stderr 'DBG introspected binary name=hello'
+! stderr 'error='
+! stdout 'DBG'
+
+# Without --debug nothing is logged.
+exec go-global-update --dry-run
+! stderr .

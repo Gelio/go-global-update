@@ -1,0 +1,6 @@
+# A binary from a /vN module is compared against its own major version.
+exec go install example.com/hello/v2@v2.0.0
+exec go-global-update -n
+stdout 'hello(\.exe)?\s+v2.0.0\s+up-to-date'
+exec go-global-update -n --verbose
+stdout 'example.com/hello/v2\s+v2.0.0\s+up-to-date'

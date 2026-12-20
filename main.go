@@ -5,6 +5,7 @@ import (
 	"log"
 	"log/slog"
 	"os"
+	"runtime"
 	"runtime/debug"
 
 	"github.com/Gelio/go-global-update/internal/colors"
@@ -57,12 +58,18 @@ If arguments are provided, only those binaries will be updated.`,
 			},
 			&cli.BoolFlag{
 				Name:  "colors",
-				Usage: "Force using ANSI color codes in the output even if the output is not a TTY.\n\t\tSet the NO_COLOR environment variable if you want to force-disable colors (see https://no-color.org/).",
+				Usage: "Force using ANSI color codes in the output even if the output is not a TTY.\n\t\tTakes precedence over the NO_COLOR environment variable, which otherwise disables colors (see https://no-color.org/).",
 			},
 			&cli.BoolFlag{
 				Name:    "force",
 				Aliases: []string{"f"},
 				Usage:   "Force reinstall all binaries, even if they do not need to be updated",
+			},
+			&cli.IntFlag{
+				Name:    "jobs",
+				Aliases: []string{"j"},
+				Value:   defaultJobs(runtime.GOMAXPROCS(0)),
+				Usage:   "Run at most `N` go commands (version checks and installs) in parallel",
 			},
 		},
 		Action: func(c *cli.Context) error {
@@ -78,6 +85,7 @@ If arguments are provided, only those binaries will be updated.`,
 				Verbose:          c.Bool("verbose"),
 				ForceReinstall:   c.Bool("force"),
 				BinariesToUpdate: c.Args().Slice(),
+				Jobs:             c.Int("jobs"),
 			}
 
 			if options.DryRun && options.ForceReinstall {
@@ -91,7 +99,6 @@ If arguments are provided, only those binaries will be updated.`,
 				&colorsDecoratorFactory,
 				&cmdRunner,
 				&gobinaries.FilesystemDirectoryLister{},
-				&updater.Filesystem{},
 			)
 			return err
 		},
@@ -100,6 +107,11 @@ If arguments are provided, only those binaries will be updated.`,
 	if err := app.Run(os.Args); err != nil {
 		log.Fatalf("could not run command: %v", err)
 	}
+}
+
+// defaultJobs returns the default for --jobs: GOMAXPROCS capped at 8.
+func defaultJobs(gomaxprocs int) int {
+	return min(gomaxprocs, 8)
 }
 
 // versionFromBuildInfo returns the main module version embedded by the Go

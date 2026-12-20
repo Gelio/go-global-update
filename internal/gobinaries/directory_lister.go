@@ -1,6 +1,11 @@
 package gobinaries
 
-import "os"
+import (
+	"errors"
+	"io/fs"
+	"os"
+	"path/filepath"
+)
 
 type DirectoryLister interface {
 	ListDirectoryEntries(path string) ([]string, error)
@@ -16,6 +21,15 @@ func (*FilesystemDirectoryLister) ListDirectoryEntries(path string) ([]string, e
 
 	var names []string
 	for _, entry := range entries {
+		// Stat follows symlinks. Dangling links are not binaries either.
+		// Entries that cannot be stat-ed for another reason, such as a link
+		// into a directory without permissions, are kept: introspecting them
+		// reports the error.
+		info, err := os.Stat(filepath.Join(path, entry.Name()))
+		if errors.Is(err, fs.ErrNotExist) || err == nil && !info.Mode().IsRegular() {
+			continue
+		}
+
 		names = append(names, entry.Name())
 	}
 

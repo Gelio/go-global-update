@@ -1,0 +1,7 @@
+# Build tags of the installed binary are reused for the upgrade.
+exec go install -tags tagA,tagB example.com/hello@v1.0.0
+exec go-global-update
+stdout 'Upgrading hello(\.exe)? to v1.1.0 \(build tags: tagA,tagB\) ... ✅'
+exec go version -m $GOBIN/hello$exe
+stdout 'mod\s+example.com/hello\s+v1.1.0\s'
+stdout 'build\s+-tags=tagA,tagB'

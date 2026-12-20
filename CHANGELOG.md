@@ -1,12 +1,62 @@
 # Changelog
 
-## Unreleased
+## v0.3.0 (2026-12-20)
 
 ### ⚠ Breaking Changes
 
 - Require Go 1.26 or higher
 
+### Features
+
+- Add `-j/--jobs N` to limit how many `go` commands run in parallel (default:
+  `GOMAXPROCS`, at most 8). Updates now install binaries in parallel; output
+  order is unchanged. Binaries that `go install` writes to the same file, such
+  as a renamed copy, are installed one after another, and a binary named twice
+  on the command line is updated once
+
+- Report E005 with a hint when the latest version of a binary needs a newer Go
+  than the installed one and `GOTOOLCHAIN=local` prevents downloading it
+  (reported by [@reneleonhardt](https://github.com/reneleonhardt) in
+  <https://github.com/Gelio/go-global-update/pull/32>)
+
+### Bug Fixes
+
+- Say in `--help` that `--colors` takes precedence over `NO_COLOR`
+
+- Exit with a non-zero status when a binary cannot be inspected (a missing or
+  non-Go binary or a directory named on the command line, or a failed version
+  lookup). Non-Go files in `GOBIN`, such as scripts, are skipped with a note
+
+- Detect binaries built from a git checkout with Go 1.24+ (VCS-stamped versions
+  such as `v1.2.3`, `v1.2.3+dirty` or pseudo-versions) as built from source
+  (E001) instead of replacing them with the published version. This includes
+  prebuilt release binaries; reinstall them once with
+  `go install <path>@latest`. Source builds of unpublished modules report E001
+  too instead of a failed version lookup
+
+- Report `go env` failures instead of a confusing "could not change directory to
+  GOBIN ()" error, and use the first `GOPATH` entry when `GOBIN` is unset, like
+  `go install` does
+
+- Skip directories and other non-regular files in `GOBIN` instead of reporting
+  them as errors
+
+- Print errors about binaries that could not be inspected after the summary
+  table instead of above it
+
+- Compare versions using semantic versioning. Binaries installed at a version
+  newer than the latest release (pre-releases, pseudo-versions) show "newer than
+  latest" and are never downgraded, even with `--force`. Updates install the
+  version that was compared (`go install <path>@<version>`) instead of
+  `@latest`, so a release retracted in between cannot downgrade a binary
+
+- Read the module path from the `mod` line of `go version -m` only, not from
+  build settings such as `-ldflags` that contain the word `mod`
+
 ### Internal
+
+- Run `go` commands in `GOBIN` with `exec.Cmd.Dir` instead of changing the
+  process working directory
 
 - Update dependencies <https://github.com/Gelio/go-global-update/pull/32>
 
@@ -26,6 +76,12 @@
 
 - Run tests with `-race`, scan for vulnerabilities with `govulncheck`, and lint
   with `golangci-lint` v2 instead of checking formatting with `gofumpt`
+
+- Auto-merge minor and patch Dependabot updates once CI passes
+  <https://github.com/Gelio/go-global-update/issues/34>
+
+- Run the integration tests offline against a local module proxy, and add golden
+  and fuzz tests
 
 ## v0.2.5 (2024-09-13)
 

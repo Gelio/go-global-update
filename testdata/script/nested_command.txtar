@@ -1,0 +1,9 @@
+# A command in a subdirectory of a /vN module is upgraded by its package path.
+exec go install example.com/tool/v3/cmd/tool@v3.0.0
+exec go-global-update --debug
+stdout 'tool(\.exe)?\s+v3.0.0\s+can upgrade to v3.1.0'
+stdout 'Upgrading tool(\.exe)? to v3.1.0 ... ✅'
+stderr -count=1 'args="\[install example.com/tool/v3/cmd/tool@v3.1.0\]"'
+exec go version -m $GOBIN/tool$exe
+stdout 'path\s+example.com/tool/v3/cmd/tool\s'
+stdout 'mod\s+example.com/tool/v3\s+v3.1.0\s'

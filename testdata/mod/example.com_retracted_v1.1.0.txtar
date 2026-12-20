@@ -1,0 +1,11 @@
+-- go.mod --
+module example.com/retracted
+
+go 1.22
+
+// Retracts itself, so @latest resolves to v1.0.0.
+retract v1.1.0
+-- main.go --
+package main
+
+func main() {}

@@ -1,0 +1,41 @@
+# Introspection failures. A whole-GOBIN run skips directories and non-Go
+# files; a binary named on the command line must be an inspectable Go binary.
+# Failures print after the table and make the run exit 1.
+exec go install example.com/hello@v1.0.0
+
+# A directory in GOBIN is skipped silently.
+mkdir $GOBIN/subdir
+exec go-global-update --dry-run
+stdout 'hello(\.exe)?\s+v1.0.0\s+can upgrade to v1.1.0'
+! stdout 'subdir'
+! stderr .
+
+# Naming a directory is an error.
+! exec go-global-update --dry-run subdir
+stdout 'could not introspect binary subdir: .*subdir is not a regular file'
+stderr 'could not inspect 1 binary\(ies\)'
+rm $GOBIN/subdir
+
+# A file that is not a Go binary is skipped with a note after the table.
+cp not-go.txt $GOBIN/not-go
+exec go-global-update --dry-run
+stdout '(?s)hello(\.exe)?\s+v1.0.0\s+can upgrade to v1.1.0\nSkipping not-go: not a Go binary\n'
+! stderr .
+
+# Naming it is an error.
+! exec go-global-update --dry-run not-go
+stdout 'could not introspect binary not-go: .*not a Go binary'
+stderr 'could not inspect 1 binary\(ies\)'
+rm $GOBIN/not-go
+
+# A binary name that does not exist in GOBIN fails the run, after the other
+# binaries are updated.
+! exec go-global-update missing hello$exe
+stdout '(?s)hello(\.exe)?\s+v1.0.0\s+can upgrade to v1.1.0\ncould not introspect binary missing'
+stdout 'Upgrading hello(\.exe)? to v1.1.0 ... ✅'
+stderr 'could not inspect 1 binary\(ies\)'
+exec go version -m $GOBIN/hello$exe
+stdout 'mod\s+example.com/hello\s+v1.1.0\s'
+
+-- not-go.txt --
+not a Go binary

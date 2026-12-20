@@ -1,0 +1,12 @@
+# Colors are off when stdout is not a terminal, and --colors forces them on.
+exec go install example.com/hello@v1.0.0
+exec go-global-update --dry-run
+! stdout '\x1b\['
+exec go-global-update --dry-run --colors
+stdout 'can upgrade to \x1b\[32mv1.1.0\x1b\[0m'
+
+# Colors also apply to the upgrade progress lines.
+exec go-global-update --colors
+stdout 'Upgrading \x1b\[36mhello(\.exe)?\x1b\[0m to \x1b\[32mv1.1.0.* ✅'
+exec go version -m $GOBIN/hello$exe
+stdout 'mod\s+example.com/hello\s+v1.1.0\s'

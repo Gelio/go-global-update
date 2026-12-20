@@ -3,10 +3,16 @@ package main
 import (
 	"context"
 	"log/slog"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"regexp"
+	"runtime"
 	"runtime/debug"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 )
 
 func TestNewLoggerLevel(t *testing.T) {
@@ -55,4 +61,69 @@ func TestVersionFromBuildInfo(t *testing.T) {
 			assert.Equal(t, tt.expected, versionFromBuildInfo(tt.info, tt.ok))
 		})
 	}
+}
+
+func TestDefaultJobs(t *testing.T) {
+	for gomaxprocs, want := range map[int]int{1: 1, 4: 4, 8: 8, 32: 8} {
+		assert.Equal(t, want, defaultJobs(gomaxprocs), "GOMAXPROCS=%d", gomaxprocs)
+	}
+}
+
+// isGitCheckout reports whether dir is inside a git working tree.
+func isGitCheckout(dir string) bool {
+	return exec.Command("git", "-C", dir, "rev-parse", "--git-dir").Run() == nil
+}
+
+// TestVersionFlagFromBuildInfo checks that `--version` prints the main module
+// version that the Go toolchain stamps into the built binary.
+func TestVersionFlagFromBuildInfo(t *testing.T) {
+	binaryName := "go-global-update"
+	if runtime.GOOS == "windows" {
+		binaryName += ".exe"
+	}
+	binaryPath := filepath.Join(t.TempDir(), binaryName)
+
+	// NOTE: a build without VCS metadata (e.g. from a source archive)
+	// legitimately reports `(devel)`, so only require a stamped version when
+	// the repository is a git checkout. There, `-buildvcs=true` forces VCS
+	// stamping on, and the GOFLAGS override below keeps a contributor's
+	// GOFLAGS (e.g. `-buildvcs=false`) from affecting the build.
+	gitCheckout := isGitCheckout(".")
+	buildArgs := []string{"build"}
+	if gitCheckout {
+		buildArgs = append(buildArgs, "-buildvcs=true")
+	}
+	buildArgs = append(buildArgs, "-o", binaryPath, ".")
+
+	// NOTE: dependencies come from the module cache that `go test` already
+	// filled. GOPROXY=off with GONOPROXY/GOPRIVATE cleared (they would allow
+	// direct VCS fetches), GOSUMDB=off and GOTOOLCHAIN=local (no toolchain
+	// download) make sure this can never reach the network; GOWORK=off keeps
+	// a go.work outside the repository from changing what is built.
+	build := exec.Command("go", buildArgs...)
+	build.Env = append(os.Environ(),
+		"GOPROXY=off",
+		"GONOPROXY=",
+		"GOPRIVATE=",
+		"GONOSUMDB=",
+		"GOSUMDB=off",
+		"GOTOOLCHAIN=local",
+		"GOWORK=off",
+		"GOFLAGS=-mod=readonly",
+	)
+	output, err := build.CombinedOutput()
+	require.NoErrorf(t, err, "could not build the repository\noutput: %s", output)
+
+	buildInfo, err := exec.Command("go", "version", "-m", binaryPath).Output()
+	require.NoError(t, err, "could not read build info of the built binary")
+	match := regexp.MustCompile(`(?m)^\s+mod\s+github\.com/Gelio/go-global-update\s+(\S+)`).FindStringSubmatch(string(buildInfo))
+	require.NotNilf(t, match, "main module version not found in build info\noutput: %s", buildInfo)
+	version := match[1]
+	if gitCheckout {
+		require.NotEqual(t, "(devel)", version, "expected a VCS-stamped version in a git checkout")
+	}
+
+	output, err = exec.Command(binaryPath, "--version").CombinedOutput()
+	require.NoErrorf(t, err, "could not run %s --version\noutput: %s", binaryName, output)
+	assert.Equal(t, "go-global-update version "+version+"\n", string(output))
 }

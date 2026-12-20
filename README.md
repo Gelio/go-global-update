@@ -1,20 +1,37 @@
 # go-global-update
 
-![go-global-update screenshot](https://user-images.githubusercontent.com/889383/161372879-8cf4bd33-ced2-45ad-a27d-888b15ae0dbc.png)
+[![CI](https://github.com/Gelio/go-global-update/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/Gelio/go-global-update/actions/workflows/ci.yml)
+[![Go Reference](https://pkg.go.dev/badge/github.com/Gelio/go-global-update.svg)](https://pkg.go.dev/github.com/Gelio/go-global-update)
+[![Latest release](https://img.shields.io/github/v/release/Gelio/go-global-update)](https://github.com/Gelio/go-global-update/releases/latest)
+[![License: MIT](https://img.shields.io/github/license/Gelio/go-global-update)](./LICENSE)
 
-Update globally installed go binaries.
+Update globally installed Go binaries.
 
-The missing go command similar to `npm -g update` or
-[cargo install-update](https://github.com/nabijaczleweli/cargo-update).
+The missing `go` command similar to `npm update -g` or
+[cargo install-update](https://github.com/nabijaczleweli/cargo-update): it finds
+the binaries you installed with `go install`, checks which ones have a newer
+version, and reinstalls them.
+
+```console
+$ go-global-update
+Binary                Current version      Status
+go-global-update      v0.2.5               up-to-date
+gofumpt               v0.6.0               can upgrade to v0.12.0
+shfmt                 v3.8.0               can upgrade to v3.15.0
+
+Upgrading gofumpt to v0.12.0 ... ✅
+
+Upgrading shfmt to v3.15.0 ... ✅
+```
 
 ## Table of contents
 
 <!-- toc -->
 
+- [Features](#features)
 - [Requirements](#requirements)
-- [Installation](#installation)
+- [Quick start](#quick-start)
 - [Usage](#usage)
-- [Upgrading `go-global-update`](#upgrading-go-global-update)
 - [Troubleshooting](#troubleshooting)
 - [How it works](#how-it-works)
 - [Alternative tools](#alternative-tools)
@@ -22,118 +39,135 @@ The missing go command similar to `npm -g update` or
 
 <!-- tocstop -->
 
+## Features
+
+- Updates every binary in `GOBIN` (or `bin` under the first `GOPATH` entry), or
+  only the ones you name
+- `--dry-run` shows the available versions without installing anything
+- Runs version checks and installs in parallel (`--jobs`/`-j`)
+- Keeps the build tags a binary was installed with
+- Never downgrades: binaries newer than the latest release (pre-releases,
+  pseudo-versions) are left alone, even with `--force`\*
+- Skips binaries built from source (`go build` or `go install` in a cloned
+  repository, reported as E001), so local changes are not overwritten\*
+- Explains common failures with an error code and a fix (see
+  [Troubleshooting](#troubleshooting))
+- Updates itself along with the other binaries
+
+> [!WARNING]
+>
+> \*A renamed binary is updated under its package's default name, which can
+> overwrite another binary with that name
+> ([#45](https://github.com/Gelio/go-global-update/issues/45)).
+
 ## Requirements
 
 - Go 1.26 or higher
 
-With the default `GOTOOLCHAIN=auto`, an older Go (1.21 or newer) downloads Go
-1.26 automatically when running the install command. This does not happen when
-`GOTOOLCHAIN=local` is set (some distro packages set it in `$GOROOT/go.env`) or
-when the module proxy is unreachable. With `GOTOOLCHAIN=local` and an older Go,
-the install fails with an error like
-`go.mod requires go >= 1.26.0 (running go 1.25.x; GOTOOLCHAIN=local)`; upgrade
-Go or unset `GOTOOLCHAIN=local` to fix it.
+> [!NOTE]
+>
+> With the default `GOTOOLCHAIN=auto`, an older Go (1.21 or newer) downloads Go
+> 1.26 automatically during `go install`; if the module proxy is unreachable,
+> that download fails with a network error. With `GOTOOLCHAIN=local` (some
+> distro packages set it in `$GOROOT/go.env`), Go is not downloaded and the
+> install fails with
+> `go.mod requires go >= 1.26.0 (running go 1.25.x; GOTOOLCHAIN=local)`. Upgrade
+> Go or unset `GOTOOLCHAIN=local`. See
+> [E005](./TROUBLESHOOTING.md#e005---module-requires-a-newer-go-version) for the
+> same problem with the binaries it updates.
 
-## Installation
+## Quick start
+
+Install it:
 
 ```sh
 go install github.com/Gelio/go-global-update@latest
 ```
 
-## Usage
-
-Running
-
-```sh
-go-global-update
-```
-
-will print information about currently installed global binaries and attempt to
-upgrade those that have newer versions.
-
-You can also do a dry run without update the binaries:
+See what can be updated:
 
 ```sh
 go-global-update --dry-run
 ```
 
-or update just a handful of binaries:
+Update everything:
 
 ```sh
-go-global-update gofumpt
+go-global-update
 ```
 
-For more information, see
+## Usage
 
 ```sh
-go-global-update --help
+# Update all binaries in GOBIN
+go-global-update
+
+# Show available versions without installing them
+go-global-update --dry-run
+
+# Update only some binaries (on Windows: gofumpt.exe ...)
+go-global-update gofumpt gopls shfmt
+
+# Run at most 2 go commands at a time
+go-global-update -j 2
+
+# Reinstall binaries even if they are up-to-date
+go-global-update --force
+
+# Log the go commands it runs and their output
+go-global-update --debug
 ```
 
-## Upgrading `go-global-update`
+Options (from `go-global-update --help`):
 
-`go-global-update` will take care of updating itself when it updates other
-binaries.
+```text
+--debug         Display debug information (default: false)
+--dry-run, -n   Check which binaries are upgradable without actually installing new versions (default: false)
+--verbose, -v   Include more detailed information in the logs (default: false)
+--colors        Force using ANSI color codes in the output even if the output is not a TTY.
+                  Takes precedence over the NO_COLOR environment variable, which otherwise disables colors (see https://no-color.org/). (default: false)
+--force, -f     Force reinstall all binaries, even if they do not need to be updated (default: false)
+--jobs N, -j N  Run at most N go commands (version checks and installs) in parallel (default: 8)
+--help, -h      show help
+--version, -V   print the version (default: false)
+```
+
+`--jobs` defaults to `GOMAXPROCS` (usually the number of CPUs), capped at 8.
+
+Colors are used only on a terminal. A non-empty `NO_COLOR` turns them off;
+`--colors` forces them on, even when `NO_COLOR` is set.
 
 ## Troubleshooting
 
-Do you have problems updating some binaries using `go-global-update`? Take a
-look at [TROUBLESHOOTING.md](./TROUBLESHOOTING.md) for more information.
+`go-global-update` reports known problems with an error code.
+[TROUBLESHOOTING.md](./TROUBLESHOOTING.md) explains each code and how to fix it:
+
+- `E001`: the binary was built from source, so it is skipped (not an error)
+- `E002`–`E005`: `go install` failed; the `go install` output is printed too
 
 ## How it works
 
-`go-global-update` consists of the following steps:
+1. Determine binaries to inspect: the ones named as arguments, or all
+   executables in `go env GOBIN` (or `bin` under the first `GOPATH` entry).
 
-1. Determine binaries to inspect.
+1. Find where each binary came from with `go version -m <binary>`.
 
-   Either use the list of provided arguments or all executables installed in
-   your `go env GOBIN` (or `$(go env GOPATH)/bin`).
+1. Look up the latest version of each module with
+   `go list -m -f "{{.Version}}" <module>@latest`, at most `--jobs` `go`
+   commands at a time.
 
-1. Inspect where each executable came from (by running
-   `go version -m [executable name]` and checking the `path`),
-
-1. Check the latest version for each binary using
-   `go list -m -f "{{.Version}}" [path]`
-
-1. If the binary has a newer version, run `go install [package path]@latest` to
-   update it.
+1. If the latest version is newer (compared as semantic versions), run
+   `go install <package>@<latest version>`. Installs also run in parallel.
 
 ## Alternative tools
 
-`go-global-update` is not the only tool trying to solve the problem of updating
-globally-installed go binaries. The alternatives are:
+- [gup](https://github.com/nao1215/gup) is a larger tool with more features:
+  pinning versions, excluding binaries, removing binaries, exporting and
+  importing the set of binaries, JSON output and desktop notifications.
+  `go-global-update` does one thing, with no configuration file.
 
-- [gup](https://github.com/nao1215/gup)
-
-  Advantages:
-  - includes desktop notifications
-  - has a subcommand to remove a binary
-  - has a way to export/import a list of binaries
-
-  Disadvantages:
-  - does not offer troubleshooting information when an upgrade fails
-  - does not report error logs from failed updates
-  - updates binaries installed from source (potentially overwrites locally-made
-    changes)
-
-- [binstale](https://github.com/shurcooL/binstale)
-
-  Disadvantages:
-  - seems not to detect globally-installed binaries using go modules
-
-    ```sh
-    $ binstale
-    binstale
-         (no source package found)
-    go-global-update
-         stale: github.com/Gelio/go-global-update (stale dependency: github.com/Gelio/go-global-update/internal/colors)
-    gofumpt
-         (no source package found)
-    gotop
-         (no source package found)
-    misspell
-         (no source package found)
-    shfmt
-    ```
+- [binstale](https://github.com/shurcooL/binstale) reports stale binaries from
+  the `GOPATH` era. It does not detect binaries installed with Go modules.
 
 ## Contributing
 

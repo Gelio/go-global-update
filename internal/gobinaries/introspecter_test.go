@@ -1,15 +1,19 @@
 package gobinaries_test
 
 import (
+	"errors"
 	"fmt"
 	"log/slog"
+	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/Gelio/go-global-update/internal/gobinaries"
 	"github.com/Gelio/go-global-update/internal/gobinariestest"
 	"github.com/Gelio/go-global-update/internal/goclitest"
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 )
 
 func TestExtractValidModuleURL(t *testing.T) {
@@ -191,6 +195,7 @@ func TestFindBuildTag(t *testing.T) {
 					PathURL:   "github.com/Gelio/go-global-update",
 					ModuleURL: "github.com/Gelio/go-global-update",
 					Version:   "(devel)",
+					VCS:       "git",
 					BuildTags: test.buildTagsArray,
 				},
 				ModuleInfo: fmt.Sprintf(`
@@ -241,4 +246,210 @@ go-global-update: go1.23.1
 			assert.Equal(t, mockBinary.Binary, binary)
 		})
 	}
+}
+
+func TestBuiltFromSourceDetectsVCSStamp(t *testing.T) {
+	const header = "go-global-update: go1.27.2\n\tpath\tgithub.com/Gelio/go-global-update\n"
+	vcs := "\tbuild\t-buildmode=exe\n\tbuild\tvcs=git\n" +
+		"\tbuild\tvcs.revision=f35aeaf446cc61f3ac6b4c7077efc329ac8c4b8d\n" +
+		"\tbuild\tvcs.time=2026-10-22T20:17:12Z\n\tbuild\tvcs.modified=%s\n"
+	cases := []struct {
+		name           string
+		version        string
+		buildSettings  string
+		wantVCS        string
+		wantFromSource bool
+	}{
+		{"tagged clean checkout", "v0.2.5", fmt.Sprintf(vcs, "false"), "git", true},
+		{"tagged dirty checkout", "v0.2.5+dirty", fmt.Sprintf(vcs, "true"), "git", true},
+		{"pseudo-version checkout", "v0.2.6-0.20261022201712-f35aeaf446cc+dirty", fmt.Sprintf(vcs, "true"), "git", true},
+		{"module cache install", "v0.2.5\th1:1Lbudkz2kpM9Cjz2pL4M19u7q+GaEhCTNf7N9mfpcho=", "\tbuild\t-buildmode=exe\n", "", false},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			moduleInfo := header + "\tmod\tgithub.com/Gelio/go-global-update\t" + c.version + "\t\n" + c.buildSettings
+			cmdRunner := goclitest.TestGoCmdRunner{Responses: []goclitest.MockResponse{
+				goclitest.GetModuleInfoMockResponse(gobinariestest.GOBIN, "go-global-update", moduleInfo),
+				goclitest.GetLatestVersionMockResponse("github.com/Gelio/go-global-update", "v0.2.5"),
+			}}
+			introspecter := gobinaries.NewIntrospecter(&cmdRunner, gobinariestest.GOBIN, slog.New(slog.DiscardHandler))
+
+			binary, err := introspecter.Introspect("go-global-update")
+
+			require.NoError(t, err)
+			assert.Equal(t, c.wantVCS, binary.VCS)
+			assert.Equal(t, c.wantFromSource, binary.BuiltFromSource())
+		})
+	}
+}
+
+// A source build of an unpublished module has no latest version, but it is
+// still reported as built from source (E001) instead of failing.
+func TestBuiltFromSourceWithoutPublishedVersion(t *testing.T) {
+	cases := []struct {
+		name    string
+		version string
+		build   string
+	}{
+		{"VCS-stamped", "v0.0.0-20261022201712-f35aeaf446cc+dirty", "\tbuild\tvcs=git\n"},
+		{"devel", "(devel)", ""},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			moduleInfo := "unpublished: go1.26.0\n\tpath\texample.com/unpublished\n" +
+				"\tmod\texample.com/unpublished\t" + c.version + "\t\n" + c.build
+			cmdRunner := goclitest.TestGoCmdRunner{Responses: []goclitest.MockResponse{
+				goclitest.GetModuleInfoMockResponse(gobinariestest.GOBIN, "unpublished", moduleInfo),
+				{
+					Args:   []string{"list", "-m", "-f", "{{.Version}}", "example.com/unpublished@latest"},
+					Output: "go: example.com/unpublished@latest: unrecognized import path",
+					Error:  errors.New("exit status 1"),
+				},
+			}}
+			introspecter := gobinaries.NewIntrospecter(&cmdRunner, gobinariestest.GOBIN, slog.New(slog.DiscardHandler))
+
+			binary, err := introspecter.Introspect("unpublished")
+
+			require.NoError(t, err)
+			assert.True(t, binary.BuiltFromSource())
+			assert.Empty(t, binary.LatestVersion)
+		})
+	}
+}
+
+func TestLatestVersionLookupFailureIsAnError(t *testing.T) {
+	gofumpt := gobinariestest.GetGofumptMockBinary()
+	cmdRunner := goclitest.TestGoCmdRunner{Responses: []goclitest.MockResponse{
+		gobinariestest.GetModuleInfoMockResponse(gofumpt),
+		{
+			Args:  []string{"list", "-m", "-f", "{{.Version}}", "mvdan.cc/gofumpt@latest"},
+			Error: errors.New("exit status 1"),
+		},
+	}}
+	introspecter := gobinaries.NewIntrospecter(&cmdRunner, gobinariestest.GOBIN, slog.New(slog.DiscardHandler))
+
+	_, err := introspecter.Introspect("gofumpt")
+
+	assert.ErrorContains(t, err, "could not get latest version of mvdan.cc/gofumpt")
+}
+
+func TestModuleInfoIgnoresKeysInsideBuildSettings(t *testing.T) {
+	mockBinary := gobinariestest.GetShfmtMockBinary()
+	mockBinary.ModuleInfo += "\tbuild\t-ldflags=\"-X main.note=x mod b v9.9.9 path c\"\n"
+
+	cmdRunner := goclitest.TestGoCmdRunner{Responses: []goclitest.MockResponse{
+		gobinariestest.GetModuleInfoMockResponse(mockBinary),
+		gobinariestest.GetLatestVersionMockResponse(mockBinary.Binary),
+	}}
+	introspecter := gobinaries.NewIntrospecter(&cmdRunner, gobinariestest.GOBIN, slog.New(slog.DiscardHandler))
+
+	binary, err := introspecter.Introspect(mockBinary.Binary.Name)
+
+	require.NoError(t, err)
+	assert.Equal(t, mockBinary.Binary, binary)
+}
+
+func TestNotGoBinaryError(t *testing.T) {
+	cases := []struct {
+		name   string
+		file   string
+		output string
+	}{
+		{"executable script", "script.sh", "script.sh: could not read Go build info from script.sh: unrecognized file format"},
+		// go version -m prints nothing for a non-executable file
+		{"non-executable file", "notes.txt", ""},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			cmdRunner := goclitest.TestGoCmdRunner{Responses: []goclitest.MockResponse{{
+				Args:   []string{"version", "-m", filepath.Join(gobinariestest.GOBIN, c.file)},
+				Output: c.output,
+				Error:  &goclitest.ExitError{Code: 1},
+			}}}
+			introspecter := gobinaries.NewIntrospecter(&cmdRunner, gobinariestest.GOBIN, slog.New(slog.DiscardHandler))
+
+			_, err := introspecter.Introspect(c.file)
+
+			assert.ErrorIs(t, err, gobinaries.ErrNotGoBinary)
+		})
+	}
+}
+
+// Without output, only a normal exit with status 1 (what `go version -m`
+// returns for a file without build info) means "not a Go binary". A go
+// command that could not start (e.g. too many open files), was killed by a
+// signal, or exited with another status says nothing about the file.
+func TestEmptyOutputIsNotGoBinaryOnlyOnExitStatus1(t *testing.T) {
+	cases := []struct {
+		name      string
+		err       error
+		wantNotGo bool
+	}{
+		{"exit status 1", &goclitest.ExitError{Code: 1}, true},
+		{"start failure", errors.New("fork/exec /usr/bin/go: too many open files"), false},
+		{"killed by a signal", &goclitest.ExitError{Code: -1}, false},
+		{"exit status 2", &goclitest.ExitError{Code: 2}, false},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			cmdRunner := goclitest.TestGoCmdRunner{Responses: []goclitest.MockResponse{{
+				Args:  []string{"version", "-m", filepath.Join(gobinariestest.GOBIN, "gofumpt")},
+				Error: c.err,
+			}}}
+			introspecter := gobinaries.NewIntrospecter(&cmdRunner, gobinariestest.GOBIN, slog.New(slog.DiscardHandler))
+
+			_, err := introspecter.Introspect("gofumpt")
+
+			require.ErrorIs(t, err, c.err)
+			assert.Equal(t, c.wantNotGo, errors.Is(err, gobinaries.ErrNotGoBinary))
+		})
+	}
+}
+
+func TestInspectionErrorWithoutOutputHasNoBlankLine(t *testing.T) {
+	cmdRunner := goclitest.TestGoCmdRunner{Responses: []goclitest.MockResponse{{
+		Args:  []string{"version", "-m", filepath.Join(gobinariestest.GOBIN, "gofumpt")},
+		Error: errors.New("exit status 1"),
+	}}}
+	introspecter := gobinaries.NewIntrospecter(&cmdRunner, gobinariestest.GOBIN, slog.New(slog.DiscardHandler))
+
+	_, err := introspecter.Introspect("gofumpt")
+
+	assert.NotContains(t, err.Error(), "\n")
+}
+
+// go version -m scans a directory recursively and prints every binary in it,
+// so a directory must be rejected before it is passed to go.
+func TestIntrospectRejectsNonRegularFiles(t *testing.T) {
+	gobin := t.TempDir()
+	require.NoError(t, os.Mkdir(filepath.Join(gobin, "subdir"), 0o755))
+	var ran []string
+	cmdRunner := goclitest.TestGoCmdRunner{OnRun: func(args []string) { ran = append(ran, strings.Join(args, " ")) }}
+	introspecter := gobinaries.NewIntrospecter(&cmdRunner, gobin, slog.New(slog.DiscardHandler))
+
+	_, err := introspecter.Introspect("subdir")
+
+	assert.ErrorIs(t, err, gobinaries.ErrNotRegularFile)
+	assert.NotErrorIs(t, err, gobinaries.ErrNotGoBinary)
+	assert.Empty(t, ran)
+}
+
+// go may print warnings on stderr even when it succeeds. They must not end up
+// in the latest version.
+func TestLatestVersionIgnoresStderrWarnings(t *testing.T) {
+	gofumpt := gobinariestest.GetGofumptMockBinary()
+	gofumpt.Binary.LatestVersion = "v0.4.0"
+	latest := gobinariestest.GetLatestVersionMockResponse(gofumpt.Binary)
+	latest.Stderr = "go: warning: ignoring go.mod in $GOPATH /home/test/go"
+	cmdRunner := goclitest.TestGoCmdRunner{Responses: []goclitest.MockResponse{
+		gobinariestest.GetModuleInfoMockResponse(gofumpt),
+		latest,
+	}}
+	introspecter := gobinaries.NewIntrospecter(&cmdRunner, gobinariestest.GOBIN, slog.New(slog.DiscardHandler))
+
+	binary, err := introspecter.Introspect("gofumpt")
+
+	require.NoError(t, err)
+	assert.Equal(t, "v0.4.0", binary.LatestVersion)
+	assert.Equal(t, gobinaries.StatusCanUpgrade, binary.UpgradeStatus())
 }
