@@ -41,7 +41,7 @@ func TestLogColorsEnabled(t *testing.T) {
 
 // An invalid -o value fails before any go command runs.
 func TestInvalidOutputRunsNoGoCommand(t *testing.T) {
-	for _, value := range []string{"yaml", "go-template", "go-template="} {
+	for _, value := range []string{"yaml", "go-template", "go-template=", "go-template={{", `go-template={{template "x"}}`} {
 		t.Run(value, func(t *testing.T) {
 			app := newApp(func(*slog.Logger) gocli.GoCmdRunner {
 				return &goclitest.TestGoCmdRunner{OnRun: func(args []string) {

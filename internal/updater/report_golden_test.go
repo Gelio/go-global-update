@@ -122,4 +122,13 @@ func TestReportGolden(t *testing.T) {
 	t.Run("json-run", func(t *testing.T) {
 		assertGolden(t, renderReportRun(t, "json", Options{ForceReinstall: true}))
 	})
+	t.Run("template", func(t *testing.T) {
+		tmpl := `go-template={{.gobin}} dry-run={{.dryRun}}
+{{range .binaries}}{{.name}}	{{.package}}	{{.status}}	{{.action}}{{with .skipReason}} ({{.}}){{end}}` +
+			`{{with .install}} succeeded={{.succeeded}}{{end}}{{range .problems}} {{.code}}{{end}}
+{{end}}{{range .errors}}error: {{.name}}
+{{end}}{{range .skipped}}skipped: {{.name}} ({{.reason}})
+{{end}}`
+		assertGolden(t, renderReportRun(t, tmpl, Options{ForceReinstall: true}))
+	})
 }

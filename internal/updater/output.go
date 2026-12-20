@@ -1,9 +1,15 @@
 package updater
 
 import (
+	"bytes"
+	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
+	"strings"
 	"text/tabwriter"
+	"text/template"
+	"text/template/parse"
 
 	"github.com/Gelio/go-global-update/internal/colors"
 	"github.com/Gelio/go-global-update/internal/gobinaries"
@@ -11,7 +17,7 @@ import (
 )
 
 // OutputFormatsHelp lists the values -o/--output accepts.
-const OutputFormatsHelp = "table, wide, json or name"
+const OutputFormatsHelp = "table, wide, json, name or go-template=TEMPLATE"
 
 type outputKind int
 
@@ -20,17 +26,39 @@ const (
 	outputWide
 	outputName
 	outputJSON
+	outputTemplate
 )
+
+const templatePrefix = "go-template"
 
 // OutputFormat is the format of the summary, selected with -o/--output. The
 // zero value is the table.
 type OutputFormat struct {
 	kind outputKind
+	// template is the parsed template of -o go-template=TEMPLATE.
+	template *template.Template
 }
 
 // ParseOutputFormat parses the value of -o/--output. An empty value is the
-// table.
+// table. A template is only checked for syntax errors; a missing field is
+// reported when it runs.
 func ParseOutputFormat(value string) (OutputFormat, error) {
+	if text, ok := strings.CutPrefix(value, templatePrefix); ok && (text == "" || text[0] == '=') {
+		text = strings.TrimPrefix(text, "=")
+		if text == "" {
+			return OutputFormat{}, errors.New("go-template requires a template: -o go-template=TEMPLATE")
+		}
+		tmpl, err := template.New(templatePrefix).Option("missingkey=error").Parse(text)
+		if err == nil {
+			err = checkTemplateReferences(tmpl)
+		}
+		if err != nil {
+			return OutputFormat{}, fmt.Errorf("could not parse the go-template: %w", err)
+		}
+
+		return OutputFormat{kind: outputTemplate, template: tmpl}, nil
+	}
+
 	switch value {
 	case "", "table":
 		return OutputFormat{kind: outputTable}, nil
@@ -51,6 +79,57 @@ func (f OutputFormat) IsMachine() bool {
 	return f.kind != outputTable && f.kind != outputWide
 }
 
+// checkTemplateReferences fails if a {{template "name"}} action refers to a
+// template that is not defined, which text/template reports only when the
+// template runs, after the installs.
+func checkTemplateReferences(tmpl *template.Template) error {
+	var check func(node parse.Node) error
+	check = func(node parse.Node) error {
+		switch n := node.(type) {
+		case *parse.ListNode:
+			if n == nil {
+				return nil
+			}
+			for _, child := range n.Nodes {
+				if err := check(child); err != nil {
+					return err
+				}
+			}
+		case *parse.IfNode:
+			return checkBranch(check, &n.BranchNode)
+		case *parse.RangeNode:
+			return checkBranch(check, &n.BranchNode)
+		case *parse.WithNode:
+			return checkBranch(check, &n.BranchNode)
+		case *parse.TemplateNode:
+			if tmpl.Lookup(n.Name) == nil {
+				return fmt.Errorf("no template %q is defined", n.Name)
+			}
+		}
+
+		return nil
+	}
+
+	for _, t := range tmpl.Templates() {
+		if t.Tree == nil {
+			continue
+		}
+		if err := check(t.Root); err != nil {
+			return err
+		}
+	}
+
+	return nil
+}
+
+func checkBranch(check func(parse.Node) error, branch *parse.BranchNode) error {
+	if err := check(branch.List); err != nil {
+		return err
+	}
+
+	return check(branch.ElseList)
+}
+
 // summaryPrinter prints the summary of the inspected binaries, before any
 // install runs.
 type summaryPrinter interface {
@@ -67,7 +146,7 @@ func newSummaryPrinter(
 	switch format.kind {
 	case outputName:
 		return &namePrinter{out: out, errOut: errOut}
-	case outputJSON:
+	case outputJSON, outputTemplate:
 		return &notesPrinter{errOut: errOut}
 	default:
 		return &tablePrinter{out: out, colors: colorsFactory, wide: format.kind == outputWide}
@@ -185,9 +264,32 @@ func (f OutputFormat) renderReport(out io.Writer, report *Report) error {
 	switch f.kind {
 	case outputJSON:
 		return renderJSON(out, report)
+	case outputTemplate:
+		return renderTemplate(out, f.template, report)
 	default:
 		return nil
 	}
+}
+
+// renderTemplate runs the template over the report decoded from JSON, so its
+// field names are the JSON ones. The output is written only if the template
+// succeeds.
+func renderTemplate(out io.Writer, tmpl *template.Template, report *Report) error {
+	data, err := json.Marshal(report)
+	if err != nil {
+		return fmt.Errorf("could not encode the report: %w", err)
+	}
+	var decoded map[string]any
+	if err := json.Unmarshal(data, &decoded); err != nil {
+		return fmt.Errorf("could not decode the report: %w", err)
+	}
+
+	var buf bytes.Buffer
+	if err := tmpl.Execute(&buf, decoded); err != nil {
+		return fmt.Errorf("could not execute the go-template: %w", err)
+	}
+
+	return writeOutput(out, buf.Bytes())
 }
 
 // inspectionNote returns the note printed instead of a row for a binary that
