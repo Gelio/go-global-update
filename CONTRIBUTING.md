@@ -28,6 +28,32 @@ To run `npm` commands you will need [Node](https://nodejs.org/en/) installed,
 which comes bundled with `npm`. Run `npm install` to install the necessary
 dependencies before running those `npm run ...` commands.
 
+## Tests
+
+Integration tests are
+[testscript](https://pkg.go.dev/github.com/rogpeppe/go-internal/testscript)
+files in `testdata/script/`, run by `TestScripts` against fixture modules in
+`testdata/mod/`. They run offline against a local module proxy. To add a fixture
+module, add it as `example.com_<name>_<version>.txtar`, replacing each `/` in
+the module path with `_` (e.g. `example.com_hello_v2_v2.0.0.txtar` for
+`example.com/hello/v2` at v2.0.0).
+
+In scripts, write binaries as `$exe` in paths and arguments (`name.exe` on
+Windows), match them as `name(\.exe)?` in regexes, and guard full-output `cmp`
+checks with `[!windows]`.
+
+Rewrite the expected output of the golden tests with
+`go test . ./internal/updater -update`. Only these packages define `-update`.
+
+Fuzz a target locally with
+`go test -run '^$' -fuzz '^FuzzParseModuleInfo$' ./internal/gobinaries`. The
+fuzz targets in `internal/gobinaries` cover the `go version -m` parser and the
+version comparison; their seeds also run in a plain `go test`.
+
+The weekly `Fuzz` workflow fuzzes the same targets in CI. GitHub disables
+scheduled workflows after 60 days without repository activity, so re-enable it
+in the Actions tab when that happens.
+
 ## Changelog
 
 [CHANGELOG.md](CHANGELOG.md) is for users. Add new entries under

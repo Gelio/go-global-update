@@ -1,0 +1,6 @@
+-- go.mod --
+module example.com/moved
+
+go 1.22
+-- lib/lib.go --
+package lib

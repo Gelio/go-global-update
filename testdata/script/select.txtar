@@ -1,0 +1,10 @@
+# Only the binaries named on the command line are updated.
+exec go install example.com/hello@v1.0.0
+exec go install example.com/greet@v1.0.0
+exec go-global-update greet$exe
+stdout 'greet(\.exe)?\s+v1.0.0\s+can upgrade to v1.2.0'
+! stdout 'hello'
+exec go version -m $GOBIN/greet$exe
+stdout 'mod\s+example.com/greet\s+v1.2.0\s'
+exec go version -m $GOBIN/hello$exe
+stdout 'mod\s+example.com/hello\s+v1.0.0\s'

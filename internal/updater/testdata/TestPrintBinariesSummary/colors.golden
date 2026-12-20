@@ -1,0 +1,7 @@
+Binary            Current version      Status
+gofumpt           v0.3.0               up-to-date
+shfmt             v3.4.2               can upgrade to [32mv3.4.3[0m
+gopls             v0.17.0              newer than latest v0.16.2
+built-binary      (devel)              [33mcannot upgrade[0m
+Skipping notes.txt: not a Go binary
+could not introspect binary broken: boom

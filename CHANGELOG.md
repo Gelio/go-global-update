@@ -78,6 +78,9 @@
 - Auto-merge minor and patch Dependabot updates once CI passes
   <https://github.com/Gelio/go-global-update/issues/34>
 
+- Run the integration tests offline against a local module proxy, and add golden
+  and fuzz tests
+
 ## v0.2.5 (2024-09-13)
 
 ### Added
