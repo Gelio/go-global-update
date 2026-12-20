@@ -49,6 +49,28 @@ Pick the commit type by its user-visible effect.
 
 Entries for v0.2.5 and earlier use the previous section headings.
 
+## Dependency updates
+
+[Dependabot](.github/dependabot.yml) opens weekly pull requests for Go modules,
+GitHub Actions, and npm packages. Minor and patch updates merge automatically
+once the required checks pass. Major updates arrive as separate pull requests
+and need a manual review and merge.
+
+The [auto-merge workflow](.github/workflows/dependabot-auto-merge.yml) merges
+with the `gelio-release-bot` GitHub App. It runs on `pull_request_target`, which
+reads GitHub Actions secrets, not Dependabot secrets, so store
+`RELEASE_BOT_CLIENT_ID` and `RELEASE_BOT_PRIVATE_KEY` under **Settings > Secrets
+and variables > Actions**. GitHub blocks `pull_request_target` in public
+repositories by default, so the repository's Actions policies (**Settings >
+Actions > Policies**) must allow it for this workflow.
+
+Dependabot commits use these prefixes:
+
+- `fix(deps)` for the root Go module, since those dependencies ship in the
+  binary
+- `chore(deps)` for `tools/` and GitHub Actions, and `chore(deps)` or
+  `chore(deps-dev)` for npm, none of which users see
+
 ## Releasing
 
 The version reported by `--version` comes from the Go build info, so there is no
