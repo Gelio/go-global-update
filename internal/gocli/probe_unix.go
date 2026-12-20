@@ -21,9 +21,13 @@ func configureProbeCancellation(cmd *exec.Cmd) {
 }
 
 // configureInterruptCancellation makes a cancelled command, such as an
-// install when the user presses Ctrl-C, get an interrupt first, like the
-// one the terminal sends, so go can stop cleanly. It is killed after
-// WaitDelay if it has not exited by then.
+// install when go-global-update gets an interrupt, get an interrupt too
+// before it is killed after WaitDelay, so go can stop cleanly.
+//
+// NOTE: the command stays in the terminal's foreground process group, so
+// Ctrl-C reaches the git and compiler processes it starts directly. In a
+// group of its own, a git process that prompts for a password would be
+// stopped by SIGTTIN and the update would hang.
 func configureInterruptCancellation(cmd *exec.Cmd) {
 	cmd.Cancel = func() error {
 		return cmd.Process.Signal(os.Interrupt)

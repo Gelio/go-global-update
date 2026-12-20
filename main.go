@@ -31,16 +31,24 @@ func main() {
 
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
 	defer stop()
+	go func() {
+		<-ctx.Done()
+		stop()
+	}()
 
 	app := newApp(func(logger *slog.Logger) gocli.GoCmdRunner {
 		cmdRunner := gocli.NewCmdRunner(logger)
 		return cmdRunner.WithContext(ctx)
 	})
 
-	if err := runApp(ctx, app, os.Args); err != nil {
-		log.Fatalf("could not run command: %v", err)
+	err := runApp(ctx, app, os.Args)
+	if ctx.Err() != nil {
+		// Interrupted (Ctrl-C): exit with the shell's status for SIGINT,
+		// as before the signal was handled here.
+		fmt.Fprintln(os.Stderr, "interrupted")
+		os.Exit(130)
 	}
-	if err := ctx.Err(); err != nil {
+	if err != nil {
 		log.Fatalf("could not run command: %v", err)
 	}
 }
@@ -76,6 +84,11 @@ If arguments are provided, only those binaries will be updated.`,
 		// NOTE: arguments after the first binary name are binary names too,
 		// not flags, as in urfave/cli v2. v3 parses flags anywhere by default.
 		StopOnNthArg: new(1),
+		// main reports every error. By default urfave/cli exits with the
+		// code of any error that has an ExitCode method, wrapped or not:
+		// that includes go's *exec.ExitError, which is -1 (exit status 255)
+		// for a go command stopped by a signal.
+		ExitErrHandler: func(context.Context, *cli.Command, error) {},
 		// NOTE: by default, urfave/cli prints the help after a flag error to
 		// stdout, which must carry only the selected output format. Return
 		// the error instead; main prints it to stderr.
