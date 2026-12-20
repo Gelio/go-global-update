@@ -1,0 +1,9 @@
+[tools]
+jactionlint = "2.7.2"
+# jactionlint runs shellcheck on the run: scripts
+shellcheck = "0.12.0"
+
+[tasks."lint:actions"]
+description = "Lint GitHub Actions workflows"
+# The profile and the rules turned off are in .github/jactionlint.yaml
+run = "jactionlint"

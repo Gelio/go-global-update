@@ -24,9 +24,14 @@ concurrency:
   group: dependabot-auto-merge-${{ github.event.pull_request.number }}
   cancel-in-progress: true
 
+defaults:
+  run:
+    shell: bash
+
 jobs:
   auto-merge:
-    runs-on: ubuntu-latest
+    name: auto-merge
+    runs-on: ubuntu-26.04
     timeout-minutes: 5
     # Only runs that Dependabot itself triggers, not a maintainer's push or
     # reopen on a Dependabot PR
@@ -35,8 +40,8 @@ jobs:
       github.actor == 'dependabot[bot]' &&
       github.repository == 'Gelio/go-global-update'
     permissions:
-      contents: write
-      pull-requests: write
+      contents: write # gh pr merge needs it to merge
+      pull-requests: write # gh pr merge --auto needs it to enable auto-merge
     steps:
       - uses: dependabot/fetch-metadata@25dd0e34f4fe68f24cc83900b1fe3fe149efef98 # v3.1.0
         id: metadata

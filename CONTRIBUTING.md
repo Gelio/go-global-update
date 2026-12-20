@@ -19,6 +19,10 @@ Before submitting a pull request, make sure to complete the following steps:
    Run `npm run generate-toc`
 1. Format the Markdown files using [prettier](https://prettier.io/). Run
    `npm run format-docs:write`
+1. If you changed a GitHub Actions workflow, lint it with
+   [jactionlint](https://jactionlint.jdx.dev/). Run `mise run lint:actions`,
+   which installs the versions pinned in [mise.toml](mise.toml) through
+   [mise](https://mise.jdx.dev/).
 
 It is best if your change is covered by tests. If there are none, consider
 adding new test cases. Do not worry if you do not know how, we can figure it out

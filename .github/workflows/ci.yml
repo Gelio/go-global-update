@@ -8,15 +8,33 @@ on:
 permissions:
   contents: read
 
+# A new push to a pull request cancels the run for the push before it. Each
+# run on main gets a group of its own, so none is cancelled or replaced while
+# it waits, and every commit there gets a result.
+concurrency:
+  group:
+    ${{ github.workflow }}-${{ github.event_name == 'pull_request' && github.ref
+    || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+defaults:
+  run:
+    shell: bash
+
 jobs:
   build-and-test:
+    # The same as the job ID, so the required checks keep their names
+    name: build-and-test
     strategy:
       matrix:
         go-version: ["go.mod", "oldstable", "stable"]
+        # The -latest images on purpose: test on what GitHub currently ships.
+        # The labels are also part of the required check names.
         os: [ubuntu-latest, macos-latest, windows-latest]
       # Continue other jobs if one matrix job fails
       fail-fast: false
     runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
     # Run the toolchain setup-go installed; never auto-download a newer one
     env:
       GOTOOLCHAIN: local
@@ -35,7 +53,9 @@ jobs:
       - run: go test -race ./...
 
   govulncheck:
-    runs-on: ubuntu-latest
+    name: govulncheck
+    runs-on: ubuntu-26.04
+    timeout-minutes: 10
     steps:
       - uses: golang/govulncheck-action@032d45514ae346b1db93c04b0c90b841c370344f # v1.1.0
         with:
@@ -43,7 +63,9 @@ jobs:
           go-package: ./...
 
   lint:
-    runs-on: ubuntu-latest
+    name: lint
+    runs-on: ubuntu-26.04
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
@@ -60,13 +82,16 @@ jobs:
           version: ${{ steps.golangci-version.outputs.version }}
 
   verify-table-of-contents:
-    runs-on: ubuntu-latest
+    name: verify-table-of-contents
+    runs-on: ubuntu-26.04
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: "24"
-      - run: npm install
+      # The devDependencies need no install scripts
+      - run: npm ci --ignore-scripts
 
       - run: npm run generate-toc
       - name: Verify table of contents
@@ -74,3 +99,17 @@ jobs:
 
       - name: Check formatting of Markdown documents
         run: npm run format-docs:check
+
+  lint-actions:
+    name: lint-actions
+    runs-on: ubuntu-26.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # Installs the jactionlint and shellcheck versions from mise.toml
+      - uses: jdx/mise-action@138657d3802327733c2c415677eb495ff96a46ca # v5.6.0
+        with:
+          version: 2026.12.12
+      - run: mise run lint:actions

@@ -1,0 +1,12 @@
+# Configuration of jactionlint, which `mise run lint:actions` runs.
+# https://jactionlint.jdx.dev/configuration
+profile: pedantic
+
+rules:
+  # Style only: GitHub evaluates a bare if: condition the same way.
+  require-expression-wrapping: off
+
+paths:
+  # The test matrix uses the -latest images on purpose (see ci.yml)
+  ".github/workflows/ci.yml":
+    ignore: ['runner label "(ubuntu|macos|windows)-latest"']
