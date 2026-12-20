@@ -1,0 +1,171 @@
+{
+  "schemaVersion": 1,
+  "dryRun": true,
+  "gobin": "/home/test/go/bin",
+  "binaries": [
+    {
+      "name": "gofumpt",
+      "path": "/home/test/go/bin/gofumpt",
+      "package": "mvdan.cc/gofumpt",
+      "module": "mvdan.cc/gofumpt",
+      "version": "v0.3.0",
+      "latestVersion": "v0.3.0",
+      "status": "up-to-date",
+      "builtFromSource": false,
+      "buildTags": [],
+      "action": "none",
+      "skipReason": "",
+      "problems": [],
+      "install": null
+    },
+    {
+      "name": "gofumpt-old",
+      "path": "/home/test/go/bin/gofumpt-old",
+      "package": "mvdan.cc/gofumpt",
+      "module": "mvdan.cc/gofumpt",
+      "version": "v0.2.0",
+      "latestVersion": "v0.3.0",
+      "status": "can-upgrade",
+      "builtFromSource": false,
+      "buildTags": [],
+      "action": "upgrade",
+      "skipReason": "",
+      "problems": [],
+      "install": null
+    },
+    {
+      "name": "shfmt",
+      "path": "/home/test/go/bin/shfmt",
+      "package": "mvdan.cc/sh/v3/cmd/shfmt",
+      "module": "mvdan.cc/sh/v3",
+      "version": "v3.4.2",
+      "latestVersion": "v3.4.3",
+      "status": "can-upgrade",
+      "builtFromSource": false,
+      "buildTags": [],
+      "action": "upgrade",
+      "skipReason": "",
+      "problems": [],
+      "install": null
+    },
+    {
+      "name": "gopls",
+      "path": "/home/test/go/bin/gopls",
+      "package": "golang.org/x/tools/gopls",
+      "module": "golang.org/x/tools/gopls",
+      "version": "v0.17.0",
+      "latestVersion": "v0.16.2",
+      "status": "ahead",
+      "builtFromSource": false,
+      "buildTags": [],
+      "action": "none",
+      "skipReason": "",
+      "problems": [],
+      "install": null
+    },
+    {
+      "name": "odd",
+      "path": "/home/test/go/bin/odd",
+      "package": "example.com/odd",
+      "module": "example.com/odd",
+      "version": "v1.0.0",
+      "latestVersion": "latest-ish",
+      "status": "unknown",
+      "builtFromSource": false,
+      "buildTags": [],
+      "action": "none",
+      "skipReason": "",
+      "problems": [],
+      "install": null
+    },
+    {
+      "name": "built",
+      "path": "/home/test/go/bin/built",
+      "package": "command-line-arguments",
+      "module": "example.com/built",
+      "version": "(devel)",
+      "latestVersion": "",
+      "status": "unknown",
+      "builtFromSource": true,
+      "buildTags": [],
+      "action": "skip",
+      "skipReason": "built-from-source",
+      "problems": [
+        {
+          "code": "E001",
+          "url": "https://github.com/Gelio/go-global-update/blob/main/TROUBLESHOOTING.md#e001---binaries-built-from-source",
+          "hint": ""
+        }
+      ],
+      "install": null
+    },
+    {
+      "name": "vcs",
+      "path": "/home/test/go/bin/vcs",
+      "package": "example.com/vcs",
+      "module": "example.com/vcs",
+      "version": "v0.1.0",
+      "latestVersion": "v0.2.0",
+      "status": "can-upgrade",
+      "builtFromSource": true,
+      "buildTags": [],
+      "action": "skip",
+      "skipReason": "built-from-source",
+      "problems": [
+        {
+          "code": "E001",
+          "url": "https://github.com/Gelio/go-global-update/blob/main/TROUBLESHOOTING.md#e001---binaries-built-from-source",
+          "hint": ""
+        }
+      ],
+      "install": null
+    },
+    {
+      "name": "tagged",
+      "path": "/home/test/go/bin/tagged",
+      "package": "example.com/tagged/cmd/tagged",
+      "module": "example.com/tagged",
+      "version": "v1.0.0",
+      "latestVersion": "v1.1.0",
+      "status": "can-upgrade",
+      "builtFromSource": false,
+      "buildTags": [
+        "a",
+        "b"
+      ],
+      "action": "upgrade",
+      "skipReason": "",
+      "problems": [],
+      "install": null
+    },
+    {
+      "name": "newgo",
+      "path": "/home/test/go/bin/newgo",
+      "package": "example.com/newgo",
+      "module": "example.com/newgo",
+      "version": "v1.0.0",
+      "latestVersion": "v1.1.0",
+      "status": "can-upgrade",
+      "builtFromSource": false,
+      "buildTags": [],
+      "action": "upgrade",
+      "skipReason": "",
+      "problems": [],
+      "install": null
+    }
+  ],
+  "errors": [
+    {
+      "name": "broken",
+      "path": "/home/test/go/bin/broken",
+      "error": "could not introspect binary broken: could not get module info about /home/test/go/bin/broken: could not retrieve version information about binary /home/test/go/bin/broken: exit status 1\n/home/test/go/bin/broken: permission denied"
+    }
+  ],
+  "skipped": [
+    {
+      "name": "notes.txt",
+      "path": "/home/test/go/bin/notes.txt",
+      "reason": "not-go-binary"
+    }
+  ]
+}

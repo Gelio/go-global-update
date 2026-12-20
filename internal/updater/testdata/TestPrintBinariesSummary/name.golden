@@ -1,0 +1,4 @@
+gofumpt
+shfmt
+gopls
+built-binary

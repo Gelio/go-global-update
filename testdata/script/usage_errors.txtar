@@ -1,0 +1,23 @@
+# Flag errors go to stderr, so stdout stays empty in every format.
+! exec go-global-update -o json --jobs invalid
+! stdout .
+stderr 'incorrect usage: invalid value "invalid" for flag -jobs'
+stderr 'go-global-update --help'
+
+! exec go-global-update -o name --no-such-flag
+! stdout .
+stderr 'incorrect usage: flag provided but not defined: -no-such-flag'
+
+! exec go-global-update --jobs invalid
+! stdout .
+stderr 'incorrect usage'
+
+# A missing -o value is a usage error too.
+! exec go-global-update -n -o
+! stdout .
+stderr 'incorrect usage: flag needs an argument: -o'
+
+# --help still prints to stdout.
+exec go-global-update --help
+stdout 'GLOBAL OPTIONS'
+! stderr .

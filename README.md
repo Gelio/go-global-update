@@ -32,6 +32,9 @@ Upgrading shfmt to v3.15.0 ... ✅
 - [Requirements](#requirements)
 - [Quick start](#quick-start)
 - [Usage](#usage)
+- [Output formats](#output-formats)
+- [JSON report](#json-report)
+- [Go templates](#go-templates)
 - [Troubleshooting](#troubleshooting)
 - [How it works](#how-it-works)
 - [Alternative tools](#alternative-tools)
@@ -52,6 +55,9 @@ Upgrading shfmt to v3.15.0 ... ✅
   repository, reported as E001), so local changes are not overwritten\*
 - Explains common failures with an error code and a fix (see
   [Troubleshooting](#troubleshooting))
+- Shows each binary's module path (`-o wide`), or prints a JSON report, the
+  binary names or a Go template for scripts (see
+  [Output formats](#output-formats))
 - Updates itself along with the other binaries
 
 > [!WARNING]
@@ -105,6 +111,15 @@ go-global-update
 # Show available versions without installing them
 go-global-update --dry-run
 
+# Also show each binary's module path
+go-global-update --dry-run -o wide
+
+# Print only the binary names, one per line
+go-global-update --dry-run -o name
+
+# Print a JSON report, with the result of every install
+go-global-update -o json
+
 # Update only some binaries (on Windows: gofumpt.exe ...)
 go-global-update gofumpt gopls shfmt
 
@@ -121,21 +136,139 @@ go-global-update --debug
 Options (from `go-global-update --help`):
 
 ```text
---debug         Display debug information (default: false)
---dry-run, -n   Check which binaries are upgradable without actually installing new versions (default: false)
---verbose, -v   Include more detailed information in the logs (default: false)
---colors        Force using ANSI color codes in the output even if the output is not a TTY.
-                  Takes precedence over the NO_COLOR environment variable, which otherwise disables colors (see https://no-color.org/). (default: false)
---force, -f     Force reinstall all binaries, even if they do not need to be updated (default: false)
---jobs N, -j N  Run at most N go commands (version checks and installs) in parallel (default: 8)
---help, -h      show help
---version, -V   print the version (default: false)
+--debug                     Display debug information (default: false)
+--dry-run, -n               Check which binaries are upgradable without actually installing new versions (default: false)
+--verbose, -v               Print the output of go install even when it succeeds (default: false)
+--colors                    Force using ANSI color codes in the output even if the output is not a TTY.
+                              Takes precedence over the NO_COLOR environment variable, which otherwise disables colors (see https://no-color.org/). (default: false)
+--force, -f                 Force reinstall all binaries, even if they do not need to be updated (default: false)
+--jobs N, -j N              Run at most N go commands (version checks and installs) in parallel (default: 8)
+--output FORMAT, -o FORMAT  Output FORMAT: table, wide, json, name or go-template=TEMPLATE (default: "table")
+--help, -h                  show help
+--version, -V               print the version (default: false)
 ```
 
 `--jobs` defaults to `GOMAXPROCS` (usually the number of CPUs), capped at 8.
 
 Colors are used only on a terminal. A non-empty `NO_COLOR` turns them off;
 `--colors` forces them on, even when `NO_COLOR` is set.
+
+## Output formats
+
+`-o`/`--output` selects the format of the output:
+
+| Format                 | Output                                                           |
+| ---------------------- | ---------------------------------------------------------------- |
+| `table` (default)      | The table of binaries, versions and statuses                     |
+| `wide`                 | The table with a Module column (`-` when a binary has no module) |
+| `json`                 | A JSON report of every binary, printed after the run             |
+| `name`                 | The name of every binary in the table, one per line              |
+| `go-template=TEMPLATE` | The JSON report rendered with a Go `text/template`               |
+
+`table` and `wide` print everything to stdout: the table, then notes about
+skipped binaries and inspection errors, then the install log. With `json`,
+`name` and `go-template`, stdout carries only the selected format; notes and the
+install log go to stderr, so `go-global-update -o json > report.json` still
+shows the progress. In these formats nothing `go-global-update` prints is
+colored, even with `--colors` or `--debug`; the output of `go install` is passed
+through as is.
+
+The exit status does not depend on the format: the run exits 1 when a binary
+could not be inspected or installed. `json` and `go-template` print the report
+even then. A template that fails, or a report, table or name list that cannot be
+written to stdout, also makes the run exit 1. Writing to stderr is best-effort:
+with `json`, `name` and `go-template`, failing to write the notes or the install
+log changes neither the output, the installs nor the exit status, and in every
+format a failing install log never interrupts the installs. A closed stdout or
+stderr pipe makes writes fail rather than killing the process. After an error
+that stops the run before the binaries are inspected (an invalid `-o` or other
+flag, a failing `go env`, an unreadable `GOBIN`), stdout is empty, and flag
+errors are printed to stderr. So with `json` and `go-template`, stdout holds
+either a complete document or nothing, as long as writing to stdout succeeds;
+check the exit status.
+
+Examples:
+
+```sh
+# Hide your own binaries
+go-global-update -n -o wide | grep -v github.com/myusername
+
+# List the binaries that would be upgraded
+go-global-update -n -o json | jq -r '.binaries[] | select(.action == "upgrade") | .name'
+
+# Show the binary names
+go-global-update -n -o name
+
+# Print each binary with the result of its install, if one ran
+go-global-update -o 'go-template={{range .binaries}}{{.name}}: {{.action}}{{with .install}} succeeded={{.succeeded}}{{end}}{{"\n"}}{{end}}'
+```
+
+`-o name` is meant for reading; names are not quoted. In scripts, read the names
+from `-o json` instead, for example with `jq -r '.binaries[].name'`.
+
+## JSON report
+
+The report has `schemaVersion` (`1`), `dryRun`, `gobin` (the resolved `GOBIN`)
+and three arrays, which are never `null` and follow the input order:
+
+- `binaries`: the inspected Go binaries
+- `errors`: binaries that could not be inspected (`{name, path, error}`); they
+  make the run exit 1
+- `skipped`: non-Go files found in `GOBIN` (`{name, path, reason}`, with
+  `reason` `not-go-binary`). A non-Go file named as an argument is in `errors`
+  instead
+
+Each binary has these fields. `name` to `builtFromSource` describe the binary as
+it was inspected, before any install.
+
+| Field             | Type           | Meaning                                                                                                                                                                         |
+| ----------------- | -------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `name`            | string         | The argument as given, or the file name in `GOBIN` (`hello.exe` on Windows)                                                                                                     |
+| `path`            | string         | The binary's path                                                                                                                                                               |
+| `package`         | string         | The package it was built from (`path` in `go version -m`); `command-line-arguments` when built from files with `go build main.go`                                               |
+| `module`          | string         | Its module (`mod` in `go version -m`), `""` when there is none                                                                                                                  |
+| `version`         | string         | The installed version, `(devel)` when it is unknown                                                                                                                             |
+| `latestVersion`   | string         | The module's latest version; `""` when it was not looked up (no module, `command-line-arguments`, or a failed lookup for a build from source). It may not be a semantic version |
+| `status`          | string         | The version comparison: `up-to-date`, `can-upgrade`, `ahead` (newer than the latest version) or `unknown` (the latest version is empty or not a semantic version)               |
+| `builtFromSource` | bool           | Built with `go build`, or with `go install` in a cloned repository                                                                                                              |
+| `buildTags`       | string[]       | The build tags the binary was built with                                                                                                                                        |
+| `action`          | string         | What the run does, or with `--dry-run` would do: `none`, `upgrade`, `reinstall` (`--force`) or `skip`                                                                           |
+| `skipReason`      | string         | `""` unless `action` is `skip`: `built-from-source`, `newer-than-latest` (`--force` would downgrade it) or `unknown-latest-version` (`--force` cannot reinstall it)             |
+| `problems`        | object[]       | Known problems, `{code, url, hint}` (`hint` may be `""`): E001 for a binary skipped as built from source, and E002 to E005 found in the output of a failed install              |
+| `install`         | object or null | The `go install` that ran: `null` with `--dry-run`, and when `action` is `none` or `skip`                                                                                       |
+
+`install` has these fields:
+
+- `executable`: the file `go install` writes. It differs from `name` for a
+  renamed copy of a binary
+- `targetVersion`: the version installed
+- `succeeded`: whether `go install` exited with status 0
+- `error`: the error, `""` on success
+- `output`: the output of `go install`
+
+A binary built from source can have `status` `can-upgrade` and `action` `skip`,
+so select on `action` to find what is upgraded.
+
+Compatibility: new fields and new values of `status`, `action`, `skipReason` and
+`problems[].code` can be added without changing `schemaVersion`, so ignore the
+ones you do not know. Renaming, removing or retyping a field, or changing what a
+field or value means, increments `schemaVersion`. The `error`, `hint` and
+`output` strings are for people; do not parse them.
+
+## Go templates
+
+`-o go-template=TEMPLATE` runs a Go
+[`text/template`](https://pkg.go.dev/text/template) over the JSON report, so
+fields have their JSON names (`{{.binaries}}`, `{{.latestVersion}}`). No newline
+is added at the end. A field that does not exist is an error, except when it is
+looked up with `index`: `{{index . "nope"}}` prints `<no value>`. `install` is
+`null` when no install ran, so access its fields with `with`:
+`{{with .install}}{{.succeeded}}{{end}}`.
+
+Syntax errors and references to undefined templates (`{{template "name"}}`) are
+reported before anything runs. Errors that depend on the data, such as a missing
+field or an `index` out of range, show up only when the template runs, after the
+installs, so develop templates with `--dry-run`.
 
 ## Troubleshooting
 
@@ -144,6 +277,8 @@ Colors are used only on a terminal. A non-empty `NO_COLOR` turns them off;
 
 - `E001`: the binary was built from source, so it is skipped (not an error)
 - `E002`–`E005`: `go install` failed; the `go install` output is printed too
+
+With `-o json`, the codes are in `binaries[].problems[].code`.
 
 ## How it works
 

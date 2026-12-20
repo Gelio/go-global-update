@@ -29,7 +29,13 @@ func (p *CommonUpdateProblem) Hint(goInstallOutput string) string {
 
 var newerGoRequiredRegexp = regexp.MustCompile(`requires go >= (\S+) \(running go (\S+); GOTOOLCHAIN=[^)]+\)`)
 
-func (p *CommonUpdateProblem) troubleshootingURL() string {
+// Code returns the problem's code, such as E002.
+func (p *CommonUpdateProblem) Code() string {
+	return p.name
+}
+
+// URL returns the problem's section in TROUBLESHOOTING.md.
+func (p *CommonUpdateProblem) URL() string {
 	return troubleshootingBaseURL + p.troubleshootingHeadingHash
 }
 
@@ -43,7 +49,7 @@ func (p *CommonUpdateProblem) String(f *colors.DecoratorFactory) string {
 	urlFormatter := f.NewDecorator(color.Faint)
 	return fmt.Sprintf(`    This seems like a known problem %s.
     See %s
-    for more information.`, errorNameFormatter(p.name), urlFormatter(p.troubleshootingURL()))
+    for more information.`, errorNameFormatter(p.name), urlFormatter(p.URL()))
 }
 
 var commonUpdateProblems []CommonUpdateProblem = []CommonUpdateProblem{

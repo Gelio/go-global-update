@@ -5,8 +5,10 @@ import (
 	"log"
 	"log/slog"
 	"os"
+	"os/signal"
 	"runtime"
 	"runtime/debug"
+	"syscall"
 
 	"github.com/Gelio/go-global-update/internal/colors"
 	"github.com/Gelio/go-global-update/internal/gobinaries"
@@ -19,6 +21,24 @@ import (
 )
 
 func main() {
+	// NOTE: by default, a write to a closed stdout or stderr pipe kills the
+	// process with SIGPIPE, even if the write error is ignored, which could
+	// stop it in the middle of installs. Ignored, the write returns an error.
+	signal.Ignore(syscall.SIGPIPE)
+
+	app := newApp(func(logger *slog.Logger) gocli.GoCmdRunner {
+		cmdRunner := gocli.NewCmdRunner(logger)
+		return &cmdRunner
+	})
+
+	if err := app.Run(os.Args); err != nil {
+		log.Fatalf("could not run command: %v", err)
+	}
+}
+
+// newApp builds the CLI. newCmdRunner creates the runner of go commands once
+// the flags are valid.
+func newApp(newCmdRunner func(*slog.Logger) gocli.GoCmdRunner) *cli.App {
 	// NOTE: re-define the version flag to use `V` instead of `v` as the alias
 	// `-v` belongs to the `--verbose` flag
 	cli.VersionFlag = &cli.BoolFlag{
@@ -27,7 +47,7 @@ func main() {
 		Usage:   "print the version",
 	}
 
-	app := &cli.App{
+	return &cli.App{
 		Name:  "go-global-update",
 		Usage: "Update globally installed go binaries.",
 		UsageText: `go-global-update [global options] [binaries to update...]
@@ -35,12 +55,20 @@ func main() {
 Examples:
 
 go-global-update gofumpt gopls shfmt
-go-global-update --dry-run`,
+go-global-update --dry-run
+go-global-update -n -o wide
+go-global-update -n -o json`,
 		Description: `By default it will update all upgradable binaries in GOBIN.
 If arguments are provided, only those binaries will be updated.`,
 		Version:                versionFromBuildInfo(debug.ReadBuildInfo()),
 		ArgsUsage:              "[binaries to update...]",
 		UseShortOptionHandling: true,
+		// NOTE: by default, urfave/cli prints flag errors and the help to
+		// stdout, which must carry only the selected output format. Return
+		// the error instead; main prints it to stderr.
+		OnUsageError: func(_ *cli.Context, err error, _ bool) error {
+			return fmt.Errorf("incorrect usage: %w (run \"go-global-update --help\" for usage)", err)
+		},
 		Flags: []cli.Flag{
 			&cli.BoolFlag{
 				Name:  "debug",
@@ -54,7 +82,7 @@ If arguments are provided, only those binaries will be updated.`,
 			&cli.BoolFlag{
 				Name:    "verbose",
 				Aliases: []string{"v"},
-				Usage:   "Include more detailed information in the logs",
+				Usage:   "Print the output of go install even when it succeeds",
 			},
 			&cli.BoolFlag{
 				Name:  "colors",
@@ -71,16 +99,30 @@ If arguments are provided, only those binaries will be updated.`,
 				Value:   defaultJobs(runtime.GOMAXPROCS(0)),
 				Usage:   "Run at most `N` go commands (version checks and installs) in parallel",
 			},
+			&cli.StringFlag{
+				Name:    "output",
+				Aliases: []string{"o"},
+				Value:   "table",
+				Usage:   "Output `FORMAT`: " + updater.OutputFormatsHelp,
+			},
 		},
 		Action: func(c *cli.Context) error {
+			// NOTE: parse the format before anything else, so an invalid one
+			// fails without running any go command.
+			outputFormat, err := updater.ParseOutputFormat(c.String("output"))
+			if err != nil {
+				return err
+			}
+
 			forceColors := c.Bool("colors")
 			colorsDecoratorFactory := colors.NewFactory(forceColors)
 
-			logger := newLogger(c.Bool("debug"), forceColors)
+			logger := newLogger(c.Bool("debug"), forceColors, outputFormat.IsMachine())
 
-			cmdRunner := gocli.NewCmdRunner(logger)
+			cmdRunner := newCmdRunner(logger)
 
 			options := updater.Options{
+				Output:           outputFormat,
 				DryRun:           c.Bool("dry-run"),
 				Verbose:          c.Bool("verbose"),
 				ForceReinstall:   c.Bool("force"),
@@ -92,20 +134,16 @@ If arguments are provided, only those binaries will be updated.`,
 				return fmt.Errorf("--dry-run and --force options cannot be used together")
 			}
 
-			err := updater.UpdateBinaries(
+			return updater.UpdateBinaries(
 				logger,
 				options,
 				os.Stdout,
+				os.Stderr,
 				&colorsDecoratorFactory,
-				&cmdRunner,
+				cmdRunner,
 				&gobinaries.FilesystemDirectoryLister{},
 			)
-			return err
 		},
-	}
-
-	if err := app.Run(os.Args); err != nil {
-		log.Fatalf("could not run command: %v", err)
 	}
 }
 
@@ -127,7 +165,9 @@ func versionFromBuildInfo(info *debug.BuildInfo, ok bool) string {
 	return info.Main.Version
 }
 
-func newLogger(verbose, forceColors bool) *slog.Logger {
+// newLogger logs to stderr. disableColors turns colors off even with
+// --colors, for machine output formats.
+func newLogger(verbose, forceColors, disableColors bool) *slog.Logger {
 	lvl := slog.LevelInfo
 	if verbose {
 		lvl = slog.LevelDebug
@@ -137,15 +177,19 @@ func newLogger(verbose, forceColors bool) *slog.Logger {
 
 	return slog.New(tint.NewTextHandler(os.Stderr, &tint.Options{
 		Level:   lvl,
-		NoColor: !logColorsEnabled(forceColors, stderrIsTerminal, os.Getenv),
+		NoColor: !logColorsEnabled(forceColors, stderrIsTerminal, disableColors, os.Getenv),
 	}))
 }
 
 // logColorsEnabled decides whether log lines are colored, following the same
 // rules github.com/fatih/color applies to the summary table: `--colors` forces
 // colors, otherwise they are used only on a terminal when NO_COLOR is unset or
-// empty (https://no-color.org/) and TERM is not "dumb".
-func logColorsEnabled(forceColors, stderrIsTerminal bool, getenv func(string) string) bool {
+// empty (https://no-color.org/) and TERM is not "dumb". disable turns them off
+// in every case.
+func logColorsEnabled(forceColors, stderrIsTerminal, disable bool, getenv func(string) string) bool {
+	if disable {
+		return false
+	}
 	if forceColors {
 		return true
 	}

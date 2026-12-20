@@ -9,7 +9,6 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
-	"text/tabwriter"
 
 	"github.com/Gelio/go-global-update/internal/colors"
 	"github.com/Gelio/go-global-update/internal/gobinaries"
@@ -18,8 +17,11 @@ import (
 )
 
 type Options struct {
+	// Verbose prints the output of successful installs too.
 	Verbose bool
 	DryRun  bool
+	// Output is the format of the summary.
+	Output OutputFormat
 	// List of binary names to update.
 	// If empty, will update all binaries in GOBIN
 	BinariesToUpdate []string
@@ -28,6 +30,14 @@ type Options struct {
 	// Jobs is the maximum number of go commands (version checks and installs)
 	// running in parallel. Must be at least 1.
 	Jobs int
+}
+
+// plannedInstall is a binary to install. reportIndex is its index in
+// Report.Binaries.
+type plannedInstall struct {
+	binary        gobinaries.GoBinary
+	targetVersion string
+	reportIndex   int
 }
 
 type installResult struct {
@@ -39,16 +49,26 @@ type installResult struct {
 //
 // If binariesToUpdate is empty, the command will attempt to update all
 // found binaries in GOBIN.
+//
+// The table formats print everything to out. Machine formats print only the
+// format to out, and notes and the install log to errOut, without colors.
 func UpdateBinaries(
 	logger *slog.Logger,
 	options Options,
-	out io.Writer,
+	out, errOut io.Writer,
 	colorsFactory *colors.DecoratorFactory,
 	cmdRunner gocli.GoCmdRunner,
 	lister gobinaries.DirectoryLister,
 ) error {
 	if options.Jobs < 1 {
 		return fmt.Errorf("--jobs must be at least 1, got %d", options.Jobs)
+	}
+
+	installLog := out
+	if options.Output.IsMachine() {
+		disabled := colors.NewDisabledFactory()
+		colorsFactory = &disabled
+		installLog = errOut
 	}
 
 	// NOTE: go env runs once, before the limiter exists, in the caller's
@@ -75,7 +95,7 @@ func UpdateBinaries(
 	// Non-Go files found in GOBIN (for example scripts) are skipped, but a
 	// binary named on the command line must be inspectable.
 	skipNotGo := len(options.BinariesToUpdate) == 0
-	err = printBinariesSummary(introspectionResults, out, colorsFactory, options.Verbose, skipNotGo)
+	err = newSummaryPrinter(options.Output, out, errOut, colorsFactory).print(introspectionResults, skipNotGo)
 	if err != nil {
 		return err
 	}
@@ -85,12 +105,16 @@ func UpdateBinaries(
 		inspectErr = fmt.Errorf("could not inspect %d binary(ies)", failed)
 	}
 
+	report := newReport(gobin, options.DryRun, options.ForceReinstall, skipNotGo, introspectionResults)
+
 	var installErr error
 	if !options.DryRun {
-		installErr = updateBinaries(introspectionResults, &gobinCLI, out, colorsFactory, options)
+		installErr = updateBinaries(introspectionResults, &gobinCLI, installLog, colorsFactory, options, report)
 	}
 
-	return errors.Join(inspectErr, installErr)
+	renderErr := options.Output.renderReport(out, report)
+
+	return errors.Join(inspectErr, installErr, renderErr)
 }
 
 func isSkippedNotGo(result gobinaries.IntrospectionResult, skipNotGo bool) bool {
@@ -129,130 +153,85 @@ func resolveBinaryNames(binariesToUpdate []string, lister gobinaries.DirectoryLi
 	return binaryNames, err
 }
 
-func printBinariesSummary(
-	introspectionResults []gobinaries.IntrospectionResult,
-	out io.Writer,
-	colorsFactory *colors.DecoratorFactory,
-	verbose bool,
-	skipNotGo bool,
-) error {
-	tabWriter := tabwriter.NewWriter(out, 0, 0, 6, ' ', tabwriter.StripEscape)
-	fmt.Fprintln(tabWriter, "Binary\tCurrent version\tStatus")
-
-	var notes []string
-
-	for _, result := range introspectionResults {
-		if isSkippedNotGo(result, skipNotGo) {
-			notes = append(notes, fmt.Sprintf("Skipping %s: %v", result.Name, gobinaries.ErrNotGoBinary))
-			continue
-		}
-		if result.Error != nil {
-			notes = append(notes, result.Error.Error())
-			continue
-		}
-
-		binary := result.Binary
-		var latestVersionInfo string
-		switch binary.UpgradeStatus() {
-		case gobinaries.StatusCanUpgrade:
-			latestVersionInfo = fmt.Sprintf("can upgrade to %s", colorsFactory.NewDecorator(color.FgGreen)(binary.LatestVersion))
-		case gobinaries.StatusUpToDate:
-			latestVersionInfo = "up-to-date"
-		case gobinaries.StatusAhead:
-			latestVersionInfo = fmt.Sprintf("newer than latest %s", binary.LatestVersion)
-		default:
-			latestVersionInfo = colorsFactory.NewDecorator(color.FgYellow)("cannot upgrade")
-		}
-
-		name := binary.Name
-		if verbose {
-			name = binary.PathURL
-		}
-
-		// NOTE: only the last column can safely use ANSI color codes. Otherwise,
-		// column widths can be mismatched due to color codes used only in some
-		// rows.
-		// @see https://stackoverflow.com/questions/35398497/how-do-i-get-colors-to-work-with-golang-tabwriter
-		fmt.Fprintf(tabWriter, "%s\t%s\t%s\n", name, binary.Version, latestVersionInfo)
-	}
-
-	if err := tabWriter.Flush(); err != nil {
-		return fmt.Errorf("could not print the binaries summary: %w", err)
-	}
-
-	for _, note := range notes {
-		if _, writeErr := fmt.Fprintln(out, note); writeErr != nil {
-			return fmt.Errorf("could not print the binaries summary: %w", writeErr)
-		}
-	}
-
-	return nil
-}
-
 func updateBinaries(
 	introspectionResults []gobinaries.IntrospectionResult,
 	goCLI *gocli.GoCLI,
 	out io.Writer,
 	colorsFactory *colors.DecoratorFactory,
 	options Options,
+	report *Report,
 ) error {
 	var upgradeErrors []error
-	var binariesToUpdate []gobinaries.GoBinary
+	var binariesToUpdate []plannedInstall
 
-	fmt.Fprintln(out)
+	if !options.Output.IsMachine() {
+		// Separate the install log from the table.
+		fmt.Fprintln(out)
+	}
 
 	binaryNameFormatter := colorsFactory.NewDecorator(color.FgCyan)
 	faintFormatter := colorsFactory.NewDecorator(color.Faint)
 
+	// reportIndex is the binary's index in report.Binaries, which holds the
+	// results without an error.
+	reportIndex := -1
 	for _, result := range introspectionResults {
 		if result.Error != nil {
 			continue
 		}
+		reportIndex++
 		binary := result.Binary
-		status := binary.UpgradeStatus()
+		plan := planUpdate(binary, options.ForceReinstall)
 
-		if binary.BuiltFromSource() &&
-			(status == gobinaries.StatusCanUpgrade || status == gobinaries.StatusUnknown || options.ForceReinstall) {
-			// Binaries built with `go build` have an unknown latest version, but
-			// they are still reported as "upgrading" like before.
-			verb := "upgrading"
-			if status == gobinaries.StatusUpToDate || status == gobinaries.StatusAhead {
-				verb = "reinstalling"
-			}
-			fmt.Fprintf(out, "Skipping %s %s\n    ", verb, binaryNameFormatter(binary.Name))
-			if binary.BuiltWithGoBuild() {
-				fmt.Fprintf(out, "The binary was built from source (probably using \"%s\") and the binary path is unknown.\n",
-					faintFormatter("go build"))
-			} else {
-				fmt.Fprintf(out, "The binary was installed from source (probably using \"%s\" in the cloned repository).\n",
-					faintFormatter("go install"))
-			}
-			pathURL := binary.PathURL
-			if binary.BuiltWithGoBuild() {
-				// NOTE: binaries built with `go build` have `command-line-arguments`
-				// as their `path` which would not make sense in help message.
-				pathURL = "repositoryPath"
-			}
-
-			fmt.Fprintf(out, "    Install the binary using \"%s\" instead.\n",
-				faintFormatter(fmt.Sprintf("go install %s@latest", pathURL)))
-			fmt.Fprintf(out, "%s\n\n", binaryBuiltFromSourceProblem.String(colorsFactory))
+		switch plan.action {
+		case ActionNone:
 			continue
-		}
 
-		if status != gobinaries.StatusCanUpgrade && !options.ForceReinstall {
-			continue
-		}
+		case ActionUpgrade, ActionReinstall:
+			binariesToUpdate = append(binariesToUpdate, plannedInstall{
+				binary:        binary,
+				targetVersion: plan.targetVersion,
+				reportIndex:   reportIndex,
+			})
 
-		if status == gobinaries.StatusAhead {
-			fmt.Fprintf(out, "Skipping reinstalling %s\n", binaryNameFormatter(binary.Name))
-			fmt.Fprintf(out, "    The installed version %s is newer than the latest version %s.\n",
-				binary.Version, binary.LatestVersion)
-			fmt.Fprintf(out, "    Reinstalling it would downgrade it.\n\n")
-			continue
-		}
+		case ActionSkip:
+			switch plan.skipReason {
+			case SkipBuiltFromSource:
+				status := binary.UpgradeStatus()
+				verb := "upgrading"
+				if status == gobinaries.StatusUpToDate || status == gobinaries.StatusAhead {
+					verb = "reinstalling"
+				}
+				fmt.Fprintf(out, "Skipping %s %s\n    ", verb, binaryNameFormatter(binary.Name))
+				if binary.BuiltWithGoBuild() {
+					fmt.Fprintf(out, "The binary was built from source (probably using \"%s\") and the binary path is unknown.\n",
+						faintFormatter("go build"))
+				} else {
+					fmt.Fprintf(out, "The binary was installed from source (probably using \"%s\" in the cloned repository).\n",
+						faintFormatter("go install"))
+				}
+				pathURL := binary.PathURL
+				if binary.BuiltWithGoBuild() {
+					// NOTE: binaries built with `go build` have `command-line-arguments`
+					// as their `path` which would not make sense in help message.
+					pathURL = "repositoryPath"
+				}
 
-		binariesToUpdate = append(binariesToUpdate, binary)
+				fmt.Fprintf(out, "    Install the binary using \"%s\" instead.\n",
+					faintFormatter(fmt.Sprintf("go install %s@latest", pathURL)))
+				fmt.Fprintf(out, "%s\n\n", binaryBuiltFromSourceProblem.String(colorsFactory))
+
+			case SkipNewerThanLatest:
+				fmt.Fprintf(out, "Skipping reinstalling %s\n", binaryNameFormatter(binary.Name))
+				fmt.Fprintf(out, "    The installed version %s is newer than the latest version %s.\n",
+					binary.Version, binary.LatestVersion)
+				fmt.Fprintf(out, "    Reinstalling it would downgrade it.\n\n")
+
+			case SkipUnknownLatestVersion:
+				fmt.Fprintf(out, "Skipping reinstalling %s\n", binaryNameFormatter(binary.Name))
+				fmt.Fprintf(out, "    The latest version of %s is unknown.\n\n", binary.Name)
+			}
+		}
 	}
 
 	if len(binariesToUpdate) == 0 {
@@ -268,8 +247,8 @@ func updateBinaries(
 	// filesystems usually are, and serialising a few more installs is harmless.
 	var groups [][]int
 	groupOf := map[string]int{}
-	for i, b := range binariesToUpdate {
-		name := strings.ToLower(executableName(b.PathURL))
+	for i, p := range binariesToUpdate {
+		name := strings.ToLower(executableName(p.binary.PathURL))
 		g, ok := groupOf[name]
 		if !ok {
 			g = len(groups)
@@ -296,15 +275,16 @@ func updateBinaries(
 		go func() {
 			for group := range queue {
 				for _, i := range group {
-					b := binariesToUpdate[i]
-					output, err := goCLI.UpgradePackage(b.PathURL, b.LatestVersion, b.BuildTags)
+					p := binariesToUpdate[i]
+					output, err := goCLI.UpgradePackage(p.binary.PathURL, p.targetVersion, p.binary.BuildTags)
 					done[i] <- installResult{output, err}
 				}
 			}
 		}()
 	}
 
-	for i, binary := range binariesToUpdate {
+	for i, p := range binariesToUpdate {
+		binary := p.binary
 		var buildTagsInfo string
 		if len(binary.BuildTags) > 0 {
 			buildTagsInfo = fmt.Sprintf(" (build tags: %s)", faintFormatter(strings.Join(binary.BuildTags, ",")))
@@ -312,10 +292,10 @@ func updateBinaries(
 
 		if binary.UpgradePossible() {
 			fmt.Fprintf(out, "Upgrading %s to %s%s ... ", binaryNameFormatter(binary.Name),
-				latestVersionFormatter(binary.LatestVersion), buildTagsInfo)
+				latestVersionFormatter(p.targetVersion), buildTagsInfo)
 		} else {
 			fmt.Fprintf(out, "Force-reinstalling %s %s%s ... ", binaryNameFormatter(binary.Name),
-				latestVersionFormatter(binary.LatestVersion), buildTagsInfo)
+				latestVersionFormatter(p.targetVersion), buildTagsInfo)
 		}
 		result := <-done[i]
 		upgradeOutput, err := result.output, result.err
@@ -327,10 +307,16 @@ func updateBinaries(
 			fmt.Fprintln(out, "✅")
 		}
 
+		var problems []CommonUpdateProblem
+		if len(upgradeOutput) > 0 {
+			problems = FindCommonUpdateProblems(upgradeOutput)
+		}
+		report.setInstall(p, upgradeOutput, err, problems)
+
 		if len(upgradeOutput) > 0 && (options.Verbose || err != nil) {
 			fmt.Fprintln(out, upgradeOutput)
 
-			for _, problem := range FindCommonUpdateProblems(upgradeOutput) {
+			for _, problem := range problems {
 				if hint := problem.Hint(upgradeOutput); hint != "" {
 					fmt.Fprintf(out, "    %s\n", hint)
 				}

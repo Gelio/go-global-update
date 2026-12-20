@@ -3,6 +3,9 @@
 This document describes known problems that can occur while trying to update
 globally-installed binaries using go-global-update.
 
+With `-o json`, the code of a problem is in `binaries[].problems[].code`, and
+`problems[].url` links to its section below.
+
 <!-- toc -->
 
 - [E001 - binaries built from source](#e001---binaries-built-from-source)

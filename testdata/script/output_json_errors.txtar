@@ -1,0 +1,19 @@
+# Failed installs are reported with their known problems, and the run fails.
+exec go install example.com/moved/cmd/moved@v1.0.0
+exec go install example.com/renamed@v1.0.0
+exec go install example.com/replaced@v1.0.0
+! exec go-global-update -o json
+jsonget stdout binaries.0.name moved$exe
+jsonget stdout binaries.0.install.succeeded false
+jsonget stdout binaries.0.problems.0.code E002
+jsonget stdout binaries.1.problems.0.code E003
+jsonget stdout binaries.2.problems.0.code E004
+stderr -count=3 'Could not install package'
+stderr 'could not install 3 package\(s\)'
+! stdout 'Could not install package'
+
+# A missing named binary is in errors, and the run fails.
+! exec go-global-update -n -o json missing moved$exe
+jsonget stdout errors.0.name missing
+jsonget stdout binaries.0.name moved$exe
+stderr 'could not inspect 1 binary\(ies\)'

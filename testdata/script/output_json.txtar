@@ -1,0 +1,32 @@
+# -o json prints a report of every binary.
+exec go install example.com/hello@v1.0.0
+exec go-global-update -n -o json
+! stderr .
+jsonget stdout schemaVersion 1
+jsonget stdout dryRun true
+jsonget stdout gobin $GOBIN
+jsonget stdout binaries.0.name hello$exe
+jsonget stdout binaries.0.path $GOBIN${/}hello$exe
+jsonget stdout binaries.0.package example.com/hello
+jsonget stdout binaries.0.module example.com/hello
+jsonget stdout binaries.0.version v1.0.0
+jsonget stdout binaries.0.latestVersion v1.1.0
+jsonget stdout binaries.0.status can-upgrade
+jsonget stdout binaries.0.action upgrade
+jsonget stdout binaries.0.install null
+jsonget stdout errors []
+jsonget stdout skipped []
+
+# A real run reports the install; its log goes to stderr, without colors
+# even with --colors, and so do the debug logs.
+exec go-global-update -o json --debug --colors
+jsonget stdout dryRun false
+jsonget stdout binaries.0.install.succeeded true
+jsonget stdout binaries.0.install.targetVersion v1.1.0
+jsonget stdout binaries.0.install.executable hello$exe
+! stdout 'Upgrading'
+stderr 'Upgrading hello(\.exe)? to v1.1.0 ... '
+stderr 'DBG found GOBIN path'
+! stderr '\x1b\['
+exec go version -m $GOBIN/hello$exe
+stdout 'mod\s+example.com/hello\s+v1.1.0\s'

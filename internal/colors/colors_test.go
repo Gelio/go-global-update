@@ -32,3 +32,13 @@ func TestColorsWhenNoColorIsDisabled(t *testing.T) {
 
 	assert.NotEqual(t, "test", output)
 }
+
+func TestDisabledFactoryIgnoresNoColorFalse(t *testing.T) {
+	require.True(t, color.NoColor, "NoColor should be enabled by default")
+	color.NoColor = false
+	defer func() { color.NoColor = true }()
+
+	c := NewDisabledFactory()
+
+	assert.Equal(t, "x", c.NewDecorator(color.Bold)("x"))
+}

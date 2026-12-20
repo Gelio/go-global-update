@@ -1,0 +1,20 @@
+# -o go-template renders the JSON report's fields.
+exec go install example.com/hello@v1.0.0
+exec go-global-update -n -o 'go-template={{range .binaries}}{{.name}}={{.latestVersion}}{{"\n"}}{{end}}'
+stdout '^hello(\.exe)?=v1.1.0$'
+! stderr .
+
+# A syntax error fails before anything runs.
+! exec go-global-update -o 'go-template={{'
+stderr 'could not parse the go-template'
+! stdout .
+
+# So does a reference to an undefined template.
+! exec go-global-update -o 'go-template={{template "missing" .}}'
+stderr 'no template "missing" is defined'
+! stdout .
+
+# A template that fails when it runs prints nothing, and the run fails.
+! exec go-global-update -n -o 'go-template={{.gobin}}{{.nope}}'
+! stdout .
+stderr 'could not execute the go-template: .*nope'

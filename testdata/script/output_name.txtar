@@ -1,0 +1,39 @@
+# -o name prints one binary name per line, in GOBIN order.
+exec go install example.com/hello@v1.0.0
+exec go install example.com/greet@v1.0.0
+exec go-global-update -n -o name
+cmpenv stdout want-names.txt
+! stderr .
+
+# Notes go to stderr, so stdout keeps only the names.
+cp not-go.txt $GOBIN/not-go
+exec go-global-update -n -o name
+cmpenv stdout want-names.txt
+stderr 'Skipping not-go: not a Go binary'
+! stdout not-go
+rm $GOBIN/not-go
+
+# Named binaries are printed in argument order.
+exec go-global-update -n -o name hello$exe greet$exe
+cmpenv stdout want-names-args.txt
+
+# In a real run the install log goes to stderr, without colors even with
+# --colors, and so do the debug logs (they interleave with the install log).
+exec go-global-update -o name --colors --debug hello$exe
+stdout '^hello(\.exe)?$'
+! stdout 'Upgrading'
+stderr 'Upgrading hello(\.exe)? to v1.1.0 ... '
+stderr '✅'
+stderr 'DBG found GOBIN path'
+! stderr '\x1b\['
+exec go version -m $GOBIN/hello$exe
+stdout 'mod\s+example.com/hello\s+v1.1.0\s'
+
+-- want-names.txt --
+greet$exe
+hello$exe
+-- want-names-args.txt --
+hello$exe
+greet$exe
+-- not-go.txt --
+not a Go binary
