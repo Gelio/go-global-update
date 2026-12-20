@@ -21,6 +21,8 @@
 
 ### Bug Fixes
 
+- Say in `--help` that `--colors` takes precedence over `NO_COLOR`
+
 - Exit with a non-zero status when a binary cannot be inspected (a missing or
   non-Go binary or a directory named on the command line, or a failed version
   lookup). Non-Go files in `GOBIN`, such as scripts, are skipped with a note

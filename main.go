@@ -58,7 +58,7 @@ If arguments are provided, only those binaries will be updated.`,
 			},
 			&cli.BoolFlag{
 				Name:  "colors",
-				Usage: "Force using ANSI color codes in the output even if the output is not a TTY.\n\t\tSet the NO_COLOR environment variable if you want to force-disable colors (see https://no-color.org/).",
+				Usage: "Force using ANSI color codes in the output even if the output is not a TTY.\n\t\tTakes precedence over the NO_COLOR environment variable, which otherwise disables colors (see https://no-color.org/).",
 			},
 			&cli.BoolFlag{
 				Name:    "force",

@@ -125,7 +125,7 @@ Options (from `go-global-update --help`):
 --dry-run, -n   Check which binaries are upgradable without actually installing new versions (default: false)
 --verbose, -v   Include more detailed information in the logs (default: false)
 --colors        Force using ANSI color codes in the output even if the output is not a TTY.
-                  Set the NO_COLOR environment variable if you want to force-disable colors (see https://no-color.org/). (default: false)
+                  Takes precedence over the NO_COLOR environment variable, which otherwise disables colors (see https://no-color.org/). (default: false)
 --force, -f     Force reinstall all binaries, even if they do not need to be updated (default: false)
 --jobs N, -j N  Run at most N go commands (version checks and installs) in parallel (default: 8)
 --help, -h      show help
