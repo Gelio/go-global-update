@@ -1,0 +1,28 @@
+# Every argument after a "--" is a binary name, even one that names a
+# subcommand, such as the built-in help command. The copies have no .exe on
+# Windows either, so their names are exactly help and h; go version -m reads
+# a file whatever its name.
+exec go install example.com/hello@v1.0.0
+cp $GOBIN/hello$exe $GOBIN/help
+cp $GOBIN/hello$exe $GOBIN/h
+
+# Without "--", help and h show the help.
+exec go-global-update -n help
+stdout 'GLOBAL OPTIONS'
+exec go-global-update -n h
+stdout 'GLOBAL OPTIONS'
+
+# After "--", they are binaries.
+exec go-global-update -n -- help h
+stdout '^help\s+v1.0.0\s+can upgrade to v1.1.0'
+stdout '^h\s+v1.0.0\s+can upgrade to v1.1.0'
+! stdout 'GLOBAL OPTIONS'
+
+# So are flags.
+! exec go-global-update -n -- --force
+stdout 'could not introspect binary --force'
+! stderr 'cannot be used together'
+
+# A "--" that is the value of a flag ends nothing.
+! exec go-global-update -o -- hello$exe
+stderr 'unknown output format'

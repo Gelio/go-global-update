@@ -140,7 +140,7 @@ If arguments are provided, only those binaries will be updated.`,
 				DryRun:           c.Bool("dry-run"),
 				Verbose:          c.Bool("verbose"),
 				ForceReinstall:   c.Bool("force"),
-				BinariesToUpdate: c.Args().Slice(),
+				BinariesToUpdate: binaryNames(c.Args().Slice()),
 				Jobs:             c.Int("jobs"),
 			}
 
@@ -165,6 +165,14 @@ If arguments are provided, only those binaries will be updated.`,
 // flags before the first binary name (see checkLeadingFlags). It puts a "--"
 // before a first binary name that has whitespace before a "-", such as
 // " --force ": v3 trims it and reads a flag, v2 read a binary name.
+//
+// It also makes every argument after a "--" that comes before the first
+// binary name a binary name, even one that names a subcommand:
+// `go-global-update -- help` updates a binary named help. urfave/cli v3
+// drops that "--" and then picks a subcommand by the first argument after
+// it, so runApp doubles the "--": v3 drops the first one and keeps the
+// second as the first argument, which names no subcommand, so the root
+// action runs, and binaryNames drops the second one.
 func runApp(ctx context.Context, app *cli.Command, args []string) error {
 	terminator, err := checkLeadingFlags(app, args)
 	if err != nil {
@@ -178,8 +186,9 @@ func runApp(ctx context.Context, app *cli.Command, args []string) error {
 }
 
 // checkLeadingFlags checks the flags in args (the program name first) up to
-// the first positional argument or "--". It returns the index of the first
-// positional argument if it needs a "--" before it (see runApp), or -1. It
+// the first positional argument or "--". It returns the index of that "--",
+// or of the first positional argument if it needs a "--" before it (see
+// runApp), or -1. It
 // rejects what urfave/cli v2 rejected and v3 lets through or reads
 // differently:
 //   - a flag the app does not define, even -1 or -!, which v3 takes for a
@@ -205,7 +214,7 @@ func checkLeadingFlags(cmd *cli.Command, args []string) (int, error) {
 	for i := 1; i < len(args); i++ {
 		arg := args[i]
 		if arg == "--" {
-			return -1, nil
+			return i, nil
 		}
 		if len(arg) < 2 || arg[0] != '-' {
 			// The first positional argument.
@@ -269,6 +278,16 @@ func lookupFlag(cmd *cli.Command, name string) cli.Flag {
 
 func usageError(err error) error {
 	return fmt.Errorf("incorrect usage: %w (run \"go-global-update --help\" for usage)", err)
+}
+
+// binaryNames returns the root command's arguments without the "--" that
+// runApp adds.
+func binaryNames(args []string) []string {
+	if len(args) > 0 && args[0] == "--" {
+		return args[1:]
+	}
+
+	return args
 }
 
 // defaultJobs returns the default for --jobs: GOMAXPROCS capped at 8.
