@@ -85,6 +85,12 @@ Mark a breaking change with `!` after the type (`feat!: ...`) or a
 `BREAKING CHANGE: <description>` footer. It is listed under
 `⚠ BREAKING CHANGES`.
 
+Merge pull requests with a merge commit whose description is empty, such as
+`gh pr merge --merge --body ""`, or by clearing the description field in the
+GitHub UI. GitHub otherwise puts the pull request's title in that description,
+and release-please reads it as one more commit, so the change would be listed
+twice.
+
 Entries for v0.3.0 and earlier were written by hand, and entries for v0.2.5 and
 earlier use the previous section headings.
 

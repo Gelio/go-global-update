@@ -47,14 +47,17 @@ jobs:
         id: metadata
 
       # --match-head-commit binds the merge to the commit classified above,
-      # so a later push to the branch cannot ride on this approval.
+      # so a later push to the branch cannot ride on this approval. The empty
+      # --body keeps the PR title out of the merge commit, so release-please
+      # lists the update once (see CONTRIBUTING.md).
       - name: Enable auto-merge for minor and patch updates
         if: |-
           steps.metadata.outputs.package-ecosystem != 'github_actions' &&
           (steps.metadata.outputs.update-type == 'version-update:semver-minor' ||
            steps.metadata.outputs.update-type == 'version-update:semver-patch')
         run:
-          gh pr merge --auto --merge --match-head-commit "$HEAD_SHA" "$PR_URL"
+          gh pr merge --auto --merge --body "" --match-head-commit "$HEAD_SHA"
+          "$PR_URL"
         env:
           PR_URL: ${{ github.event.pull_request.html_url }}
           HEAD_SHA: ${{ github.event.pull_request.head.sha }}
