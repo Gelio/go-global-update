@@ -135,7 +135,8 @@ release-please picks the next version from the commits since the last release:
 - `fix` and `perf` bump the patch version
 
 To release a specific version instead, add a `Release-As: x.y.z` footer to a
-commit.
+`feat`, `fix`, `perf`, or breaking-change commit. A footer on a hidden type,
+such as `chore`, is ignored.
 
 Dependabot's `fix(deps)` updates of the root Go module merge on their own, but
 the release pull request they lead to does not. A maintainer merges it by hand,

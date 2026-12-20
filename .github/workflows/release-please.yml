@@ -25,7 +25,12 @@ jobs:
   release-please:
     runs-on: ubuntu-latest
     timeout-minutes: 10
-    if: github.repository == 'Gelio/go-global-update'
+    # Only from main, so a manual run started on another branch does not
+    # release from it (the real guard is that only collaborators with write
+    # access can dispatch workflows or push branches)
+    if:
+      github.repository == 'Gelio/go-global-update' && github.ref ==
+      'refs/heads/main'
     steps:
       # Use a GitHub App token, not GITHUB_TOKEN: workflow runs for a pull
       # request opened with GITHUB_TOKEN wait for manual approval, and tags and
