@@ -108,6 +108,9 @@ go-global-update --dry-run
 # Also show each binary's module path
 go-global-update --dry-run -o wide
 
+# Print only the binary names, one per line
+go-global-update --dry-run -o name
+
 # Update only some binaries (on Windows: gofumpt.exe ...)
 go-global-update gofumpt gopls shfmt
 
@@ -131,7 +134,7 @@ Options (from `go-global-update --help`):
                               Takes precedence over the NO_COLOR environment variable, which otherwise disables colors (see https://no-color.org/). (default: false)
 --force, -f                 Force reinstall all binaries, even if they do not need to be updated (default: false)
 --jobs N, -j N              Run at most N go commands (version checks and installs) in parallel (default: 8)
---output FORMAT, -o FORMAT  Output FORMAT: table or wide (default: "table")
+--output FORMAT, -o FORMAT  Output FORMAT: table, wide or name (default: "table")
 --help, -h                  show help
 --version, -V               print the version (default: false)
 ```

@@ -5,6 +5,7 @@ import (
 	"errors"
 	"flag"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"testing"
@@ -33,8 +34,8 @@ func assertGolden(t *testing.T, got []byte) {
 	assert.Equal(t, string(want), string(got))
 }
 
-// renderSummary renders the summary in the given format as for a whole-GOBIN
-// run, where non-Go files are skipped.
+// renderSummary renders the summary's stdout in the given format as for a
+// whole-GOBIN run, where non-Go files are skipped.
 func renderSummary(
 	t *testing.T,
 	results []gobinaries.IntrospectionResult,
@@ -47,14 +48,48 @@ func renderSummary(
 	require.NoError(t, err)
 	var out bytes.Buffer
 	colorsFactory := colors.NewFactory(forceColors)
-	printer := newSummaryPrinter(outputFormat, &out, &colorsFactory)
+	printer := newSummaryPrinter(outputFormat, &out, io.Discard, &colorsFactory)
 	require.NoError(t, printer.print(results, true))
 
 	return out.Bytes()
 }
 
 func TestPrintBinariesSummary(t *testing.T) {
-	results := []gobinaries.IntrospectionResult{
+	results := summaryFixture()
+
+	t.Run("plain", func(t *testing.T) {
+		assertGolden(t, renderSummary(t, results, "table", false))
+	})
+	t.Run("colors", func(t *testing.T) {
+		assertGolden(t, renderSummary(t, results, "table", true))
+	})
+	t.Run("wide", func(t *testing.T) {
+		got := renderSummary(t, results, "wide", false)
+		assert.Contains(t, string(got), "mvdan.cc/sh/v3 ")
+		assert.NotContains(t, string(got), "mvdan.cc/sh/v3/cmd/shfmt")
+		assert.Regexp(t, `(?m)^built-binary\s+-\s+\(devel\)`, string(got))
+		assertGolden(t, got)
+	})
+	t.Run("name", func(t *testing.T) {
+		assertGolden(t, renderSummary(t, results, "name", false))
+	})
+}
+
+func TestNameNotesGoToErrOut(t *testing.T) {
+	var out, errOut bytes.Buffer
+	colorsFactory := colors.NewFactory(false)
+	printer := newSummaryPrinter(mustParseOutputFormat(t, "name"), &out, &errOut, &colorsFactory)
+
+	require.NoError(t, printer.print(summaryFixture(), true))
+
+	assert.Equal(t, "gofumpt\nshfmt\ngopls\nbuilt-binary\n", out.String())
+	assert.Equal(t, "Skipping notes.txt: not a Go binary\ncould not introspect binary broken: boom\n", errOut.String())
+}
+
+// summaryFixture covers every status, a binary without a module, a skipped
+// non-Go file and an inspection error.
+func summaryFixture() []gobinaries.IntrospectionResult {
+	return []gobinaries.IntrospectionResult{
 		{Binary: gobinaries.GoBinary{
 			Name:          "gofumpt",
 			PathURL:       "mvdan.cc/gofumpt",
@@ -84,18 +119,4 @@ func TestPrintBinariesSummary(t *testing.T) {
 		{Name: "notes.txt", Error: fmt.Errorf("could not introspect binary notes.txt: %w", gobinaries.ErrNotGoBinary)},
 		{Name: "broken", Error: errors.New("could not introspect binary broken: boom")},
 	}
-
-	t.Run("plain", func(t *testing.T) {
-		assertGolden(t, renderSummary(t, results, "table", false))
-	})
-	t.Run("colors", func(t *testing.T) {
-		assertGolden(t, renderSummary(t, results, "table", true))
-	})
-	t.Run("wide", func(t *testing.T) {
-		got := renderSummary(t, results, "wide", false)
-		assert.Contains(t, string(got), "mvdan.cc/sh/v3 ")
-		assert.NotContains(t, string(got), "mvdan.cc/sh/v3/cmd/shfmt")
-		assert.Regexp(t, `(?m)^built-binary\s+-\s+\(devel\)`, string(got))
-		assertGolden(t, got)
-	})
 }

@@ -11,13 +11,14 @@ import (
 )
 
 // OutputFormatsHelp lists the values -o/--output accepts.
-const OutputFormatsHelp = "table or wide"
+const OutputFormatsHelp = "table, wide or name"
 
 type outputKind int
 
 const (
 	outputTable outputKind = iota
 	outputWide
+	outputName
 )
 
 // OutputFormat is the format of the summary, selected with -o/--output. The
@@ -34,6 +35,8 @@ func ParseOutputFormat(value string) (OutputFormat, error) {
 		return OutputFormat{kind: outputTable}, nil
 	case "wide":
 		return OutputFormat{kind: outputWide}, nil
+	case "name":
+		return OutputFormat{kind: outputName}, nil
 	default:
 		return OutputFormat{}, fmt.Errorf("unknown output format %q (want %s)", value, OutputFormatsHelp)
 	}
@@ -42,7 +45,7 @@ func ParseOutputFormat(value string) (OutputFormat, error) {
 // IsMachine reports whether the format is meant for programs. Then stdout
 // carries only the format, and everything else goes to stderr without colors.
 func (f OutputFormat) IsMachine() bool {
-	return false
+	return f.kind != outputTable && f.kind != outputWide
 }
 
 // summaryPrinter prints the summary of the inspected binaries, before any
@@ -51,8 +54,19 @@ type summaryPrinter interface {
 	print(results []gobinaries.IntrospectionResult, skipNotGo bool) error
 }
 
-func newSummaryPrinter(format OutputFormat, out io.Writer, colorsFactory *colors.DecoratorFactory) summaryPrinter {
-	return &tablePrinter{out: out, colors: colorsFactory, wide: format.kind == outputWide}
+// newSummaryPrinter returns the printer of the format. Machine formats print
+// notes to errOut.
+func newSummaryPrinter(
+	format OutputFormat,
+	out, errOut io.Writer,
+	colorsFactory *colors.DecoratorFactory,
+) summaryPrinter {
+	switch format.kind {
+	case outputName:
+		return &namePrinter{out: out, errOut: errOut}
+	default:
+		return &tablePrinter{out: out, colors: colorsFactory, wide: format.kind == outputWide}
+	}
 }
 
 // tablePrinter prints the table, followed by notes about skipped binaries and
@@ -112,6 +126,32 @@ func (p *tablePrinter) print(results []gobinaries.IntrospectionResult, skipNotGo
 	}
 
 	return printNotes(p.out, notes)
+}
+
+// namePrinter prints the name of every binary the table would show, one per
+// line, and the notes to errOut. Failing to write the notes is ignored, as for
+// the install log.
+type namePrinter struct {
+	out    io.Writer
+	errOut io.Writer
+}
+
+func (p *namePrinter) print(results []gobinaries.IntrospectionResult, skipNotGo bool) error {
+	var notes []string
+	for _, result := range results {
+		if note, ok := inspectionNote(result, skipNotGo); ok {
+			notes = append(notes, note)
+			continue
+		}
+
+		if _, err := fmt.Fprintln(p.out, result.Binary.Name); err != nil {
+			return fmt.Errorf("could not print the binaries summary: %w", err)
+		}
+	}
+
+	_ = printNotes(p.errOut, notes)
+
+	return nil
 }
 
 // inspectionNote returns the note printed instead of a row for a binary that

@@ -5,8 +5,10 @@ import (
 	"log"
 	"log/slog"
 	"os"
+	"os/signal"
 	"runtime"
 	"runtime/debug"
+	"syscall"
 
 	"github.com/Gelio/go-global-update/internal/colors"
 	"github.com/Gelio/go-global-update/internal/gobinaries"
@@ -19,6 +21,11 @@ import (
 )
 
 func main() {
+	// NOTE: by default, a write to a closed stdout or stderr pipe kills the
+	// process with SIGPIPE, even if the write error is ignored, which could
+	// stop it in the middle of installs. Ignored, the write returns an error.
+	signal.Ignore(syscall.SIGPIPE)
+
 	app := newApp(func(logger *slog.Logger) gocli.GoCmdRunner {
 		cmdRunner := gocli.NewCmdRunner(logger)
 		return &cmdRunner
@@ -55,6 +62,12 @@ If arguments are provided, only those binaries will be updated.`,
 		Version:                versionFromBuildInfo(debug.ReadBuildInfo()),
 		ArgsUsage:              "[binaries to update...]",
 		UseShortOptionHandling: true,
+		// NOTE: by default, urfave/cli prints flag errors and the help to
+		// stdout, which must carry only the selected output format. Return
+		// the error instead; main prints it to stderr.
+		OnUsageError: func(_ *cli.Context, err error, _ bool) error {
+			return fmt.Errorf("incorrect usage: %w (run \"go-global-update --help\" for usage)", err)
+		},
 		Flags: []cli.Flag{
 			&cli.BoolFlag{
 				Name:  "debug",
@@ -103,7 +116,7 @@ If arguments are provided, only those binaries will be updated.`,
 			forceColors := c.Bool("colors")
 			colorsDecoratorFactory := colors.NewFactory(forceColors)
 
-			logger := newLogger(c.Bool("debug"), forceColors)
+			logger := newLogger(c.Bool("debug"), forceColors, outputFormat.IsMachine())
 
 			cmdRunner := newCmdRunner(logger)
 
@@ -124,6 +137,7 @@ If arguments are provided, only those binaries will be updated.`,
 				logger,
 				options,
 				os.Stdout,
+				os.Stderr,
 				&colorsDecoratorFactory,
 				cmdRunner,
 				&gobinaries.FilesystemDirectoryLister{},
@@ -150,7 +164,9 @@ func versionFromBuildInfo(info *debug.BuildInfo, ok bool) string {
 	return info.Main.Version
 }
 
-func newLogger(verbose, forceColors bool) *slog.Logger {
+// newLogger logs to stderr. disableColors turns colors off even with
+// --colors, for machine output formats.
+func newLogger(verbose, forceColors, disableColors bool) *slog.Logger {
 	lvl := slog.LevelInfo
 	if verbose {
 		lvl = slog.LevelDebug
@@ -160,15 +176,19 @@ func newLogger(verbose, forceColors bool) *slog.Logger {
 
 	return slog.New(tint.NewTextHandler(os.Stderr, &tint.Options{
 		Level:   lvl,
-		NoColor: !logColorsEnabled(forceColors, stderrIsTerminal, os.Getenv),
+		NoColor: !logColorsEnabled(forceColors, stderrIsTerminal, disableColors, os.Getenv),
 	}))
 }
 
 // logColorsEnabled decides whether log lines are colored, following the same
 // rules github.com/fatih/color applies to the summary table: `--colors` forces
 // colors, otherwise they are used only on a terminal when NO_COLOR is unset or
-// empty (https://no-color.org/) and TERM is not "dumb".
-func logColorsEnabled(forceColors, stderrIsTerminal bool, getenv func(string) string) bool {
+// empty (https://no-color.org/) and TERM is not "dumb". disable turns them off
+// in every case.
+func logColorsEnabled(forceColors, stderrIsTerminal, disable bool, getenv func(string) string) bool {
+	if disable {
+		return false
+	}
 	if forceColors {
 		return true
 	}

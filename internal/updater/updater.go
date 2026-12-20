@@ -49,16 +49,26 @@ type installResult struct {
 //
 // If binariesToUpdate is empty, the command will attempt to update all
 // found binaries in GOBIN.
+//
+// The table formats print everything to out. Machine formats print only the
+// format to out, and notes and the install log to errOut, without colors.
 func UpdateBinaries(
 	logger *slog.Logger,
 	options Options,
-	out io.Writer,
+	out, errOut io.Writer,
 	colorsFactory *colors.DecoratorFactory,
 	cmdRunner gocli.GoCmdRunner,
 	lister gobinaries.DirectoryLister,
 ) error {
 	if options.Jobs < 1 {
 		return fmt.Errorf("--jobs must be at least 1, got %d", options.Jobs)
+	}
+
+	installLog := out
+	if options.Output.IsMachine() {
+		disabled := colors.NewDisabledFactory()
+		colorsFactory = &disabled
+		installLog = errOut
 	}
 
 	// NOTE: go env runs once, before the limiter exists, in the caller's
@@ -85,7 +95,7 @@ func UpdateBinaries(
 	// Non-Go files found in GOBIN (for example scripts) are skipped, but a
 	// binary named on the command line must be inspectable.
 	skipNotGo := len(options.BinariesToUpdate) == 0
-	err = newSummaryPrinter(options.Output, out, colorsFactory).print(introspectionResults, skipNotGo)
+	err = newSummaryPrinter(options.Output, out, errOut, colorsFactory).print(introspectionResults, skipNotGo)
 	if err != nil {
 		return err
 	}
@@ -97,7 +107,7 @@ func UpdateBinaries(
 
 	var installErr error
 	if !options.DryRun {
-		installErr = updateBinaries(introspectionResults, &gobinCLI, out, colorsFactory, options)
+		installErr = updateBinaries(introspectionResults, &gobinCLI, installLog, colorsFactory, options)
 	}
 
 	return errors.Join(inspectErr, installErr)
@@ -149,7 +159,10 @@ func updateBinaries(
 	var upgradeErrors []error
 	var binariesToUpdate []plannedInstall
 
-	fmt.Fprintln(out)
+	if !options.Output.IsMachine() {
+		// Separate the install log from the table.
+		fmt.Fprintln(out)
+	}
 
 	binaryNameFormatter := colorsFactory.NewDecorator(color.FgCyan)
 	faintFormatter := colorsFactory.NewDecorator(color.Faint)
