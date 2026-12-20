@@ -7,9 +7,21 @@ on:
 permissions:
   contents: read
 
+# A manual run waits for a scheduled one instead of fuzzing at the same time.
+# queue: max lets every waiting run start, so none replaces another.
+concurrency:
+  group: ${{ github.workflow }}
+  cancel-in-progress: false
+  queue: max
+
+defaults:
+  run:
+    shell: bash
+
 jobs:
   fuzz:
-    runs-on: ubuntu-latest
+    name: fuzz
+    runs-on: ubuntu-26.04
     timeout-minutes: 20
     # Run the toolchain setup-go installed; never auto-download a newer one
     env:
@@ -17,7 +29,8 @@ jobs:
     strategy:
       # go test -fuzz accepts one target per run
       matrix:
-        target: [FuzzParseModuleInfo, FuzzModuleInfoRoundTrip, FuzzUpgradeStatus]
+        target:
+          [FuzzParseModuleInfo, FuzzModuleInfoRoundTrip, FuzzUpgradeStatus]
       fail-fast: false
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -27,8 +40,10 @@ jobs:
 
       - name: Fuzz ${{ matrix.target }}
         run: >-
-          go test -run '^$' -fuzz '^${{ matrix.target }}$' -fuzztime 10m
+          go test -run '^$' -fuzz "^${TARGET}\$" -fuzztime 10m
           ./internal/gobinaries
+        env:
+          TARGET: ${{ matrix.target }}
 
       - name: Print failing inputs
         if: failure()

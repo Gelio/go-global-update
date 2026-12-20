@@ -19,6 +19,10 @@ Before submitting a pull request, make sure to complete the following steps:
    Run `npm run generate-toc`
 1. Format the Markdown files using [prettier](https://prettier.io/). Run
    `npm run format-docs:write`
+1. If you changed a GitHub Actions workflow, lint it with
+   [jactionlint](https://jactionlint.jdx.dev/). Run `mise run lint:actions`,
+   which installs the versions pinned in [mise.toml](mise.toml) through
+   [mise](https://mise.jdx.dev/).
 
 It is best if your change is covered by tests. If there are none, consider
 adding new test cases. Do not worry if you do not know how, we can figure it out
@@ -80,6 +84,12 @@ plumbing) uses another type. Pick the commit type by its user-visible effect.
 Mark a breaking change with `!` after the type (`feat!: ...`) or a
 `BREAKING CHANGE: <description>` footer. It is listed under
 `⚠ BREAKING CHANGES`.
+
+Merge pull requests with a merge commit whose description is empty, such as
+`gh pr merge --merge --body ""`, or by clearing the description field in the
+GitHub UI. GitHub otherwise puts the pull request's title in that description,
+and release-please reads it as one more commit, so the change would be listed
+twice.
 
 Entries for v0.3.0 and earlier were written by hand, and entries for v0.2.5 and
 earlier use the previous section headings.
@@ -144,8 +154,10 @@ the release pull request they lead to does not. A maintainer merges it by hand,
 like any other release.
 
 The release workflow needs the `gelio-release-bot` GitHub App and its
-`RELEASE_BOT_CLIENT_ID` and `RELEASE_BOT_PRIVATE_KEY` Actions secrets. Its
-token, unlike `GITHUB_TOKEN`, makes the release pull request run the required
-checks without manual approval. The app needs write access to contents, pull
-requests and workflows. Settings live in
+`RELEASE_BOT_CLIENT_ID` and `RELEASE_BOT_PRIVATE_KEY` secrets. Store them as
+secrets of the `release` environment, which only protected branches (`main`) can
+use, and not as repository secrets: workflows on any branch can read repository
+secrets. Its token, unlike `GITHUB_TOKEN`, makes the release pull request run
+the required checks without manual approval. The app needs write access to
+contents, pull requests and workflows. Settings live in
 [release-please-config.json](release-please-config.json).
