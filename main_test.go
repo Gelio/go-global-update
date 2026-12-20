@@ -49,7 +49,7 @@ func TestInvalidOutputRunsNoGoCommand(t *testing.T) {
 				}}
 			})
 
-			err := app.Run([]string{"go-global-update", "--dry-run", "-o", value})
+			err := app.Run(context.Background(), []string{"go-global-update", "--dry-run", "-o", value})
 
 			assert.Error(t, err)
 		})

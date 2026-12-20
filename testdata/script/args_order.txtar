@@ -1,0 +1,18 @@
+# Flags go before the binary names: everything from the first binary name on
+# is a binary name, even when it looks like a flag.
+exec go install example.com/hello@v1.0.0
+! exec go-global-update -n hello$exe --force
+stdout 'hello(\.exe)?\s+v1.0.0\s+can upgrade to v1.1.0'
+stdout 'could not introspect binary --force'
+! stderr 'cannot be used together'
+
+# An argument with whitespace before its "-" is a binary name too, not a
+# flag, even as the first argument.
+! exec go-global-update -n ' --force '
+stdout 'could not introspect binary  --force : '
+! stderr 'incorrect usage'
+
+# Such names are valid outside Windows.
+[!windows] cp $GOBIN/hello$exe $GOBIN/' --force '
+[!windows] exec go-global-update -n ' --force '
+[!windows] stdout '^ --force \s+v1.0.0\s+can upgrade to v1.1.0'
