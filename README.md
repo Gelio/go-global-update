@@ -150,6 +150,10 @@ Options (from `go-global-update --help`):
 
 `--jobs` defaults to `GOMAXPROCS` (usually the number of CPUs), capped at 8.
 
+Flags go before the binary names: every argument from the first binary name on
+is a binary name. To update a binary whose name looks like a flag or a command,
+such as `help`, put `--` before the names: `go-global-update -- help`.
+
 Colors are used only on a terminal. A non-empty `NO_COLOR` turns them off;
 `--colors` forces them on, even when `NO_COLOR` is set.
 

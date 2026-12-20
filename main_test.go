@@ -9,12 +9,14 @@ import (
 	"regexp"
 	"runtime"
 	"runtime/debug"
+	"strings"
 	"testing"
 
 	"github.com/Gelio/go-global-update/internal/gocli"
 	"github.com/Gelio/go-global-update/internal/goclitest"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"github.com/urfave/cli/v3"
 )
 
 func TestNewLoggerLevel(t *testing.T) {
@@ -49,9 +51,58 @@ func TestInvalidOutputRunsNoGoCommand(t *testing.T) {
 				}}
 			})
 
-			err := app.Run([]string{"go-global-update", "--dry-run", "-o", value})
+			err := app.Run(context.Background(), []string{"go-global-update", "--dry-run", "-o", value})
 
 			assert.Error(t, err)
+		})
+	}
+}
+
+// After a "--" that comes before the first binary name, every argument is a
+// binary name, even one that names a subcommand. The pin subcommand stands in
+// for the ones the app may gain.
+func TestDoubleDashArgsAreBinaryNames(t *testing.T) {
+	tests := []struct {
+		args    []string
+		command string
+		want    []string
+	}{
+		{[]string{"--", "pin"}, "root", []string{"pin"}},
+		{[]string{"-n", "--", "pin", "x"}, "root", []string{"pin", "x"}},
+		{[]string{"-o", "json", "--", "pin"}, "root", []string{"pin"}},
+		{[]string{"-nj", "4", "--", "pin"}, "root", []string{"pin"}},
+		{[]string{"--jobs=4", "--", "pin"}, "root", []string{"pin"}},
+		{[]string{"--", "--", "pin"}, "root", []string{"--", "pin"}},
+		{[]string{"--", "-n"}, "root", []string{"-n"}},
+		{[]string{"gopls", "--", "pin"}, "root", []string{"gopls", "--", "pin"}},
+		{[]string{"pin", "x"}, "pin", []string{"x"}},
+		{[]string{"-n", "pin", "--", "x"}, "pin", []string{"x"}},
+		// "--" is the value of -o here, so pin is the first argument.
+		{[]string{"-o", "--", "pin"}, "pin", []string{}},
+	}
+
+	for _, tt := range tests {
+		t.Run(strings.Join(tt.args, " "), func(t *testing.T) {
+			var command string
+			var got []string
+			app := newApp(nil)
+			app.Action = func(_ context.Context, c *cli.Command) error {
+				command, got = "root", binaryNames(c.Args().Slice())
+				return nil
+			}
+			app.Commands = []*cli.Command{{
+				Name: "pin",
+				Action: func(_ context.Context, c *cli.Command) error {
+					command, got = "pin", c.Args().Slice()
+					return nil
+				},
+			}}
+
+			err := runApp(context.Background(), app, append([]string{"go-global-update"}, tt.args...))
+
+			require.NoError(t, err)
+			assert.Equal(t, tt.command, command)
+			assert.Equal(t, tt.want, got)
 		})
 	}
 }

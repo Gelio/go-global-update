@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"fmt"
 	"log"
 	"log/slog"
@@ -8,6 +9,8 @@ import (
 	"os/signal"
 	"runtime"
 	"runtime/debug"
+	"slices"
+	"strings"
 	"syscall"
 
 	"github.com/Gelio/go-global-update/internal/colors"
@@ -17,7 +20,7 @@ import (
 
 	"github.com/lmittmann/tint"
 	"github.com/mattn/go-isatty"
-	"github.com/urfave/cli/v2"
+	"github.com/urfave/cli/v3"
 )
 
 func main() {
@@ -31,23 +34,24 @@ func main() {
 		return &cmdRunner
 	})
 
-	if err := app.Run(os.Args); err != nil {
+	if err := runApp(context.Background(), app, os.Args); err != nil {
 		log.Fatalf("could not run command: %v", err)
 	}
 }
 
 // newApp builds the CLI. newCmdRunner creates the runner of go commands once
 // the flags are valid.
-func newApp(newCmdRunner func(*slog.Logger) gocli.GoCmdRunner) *cli.App {
+func newApp(newCmdRunner func(*slog.Logger) gocli.GoCmdRunner) *cli.Command {
 	// NOTE: re-define the version flag to use `V` instead of `v` as the alias
 	// `-v` belongs to the `--verbose` flag
 	cli.VersionFlag = &cli.BoolFlag{
-		Name:    "version",
-		Aliases: []string{"V"},
-		Usage:   "print the version",
+		Name:        "version",
+		Aliases:     []string{"V"},
+		Usage:       "print the version",
+		DefaultText: "false",
 	}
 
-	return &cli.App{
+	return &cli.Command{
 		Name:  "go-global-update",
 		Usage: "Update globally installed go binaries.",
 		UsageText: `go-global-update [global options] [binaries to update...]
@@ -63,35 +67,45 @@ If arguments are provided, only those binaries will be updated.`,
 		Version:                versionFromBuildInfo(debug.ReadBuildInfo()),
 		ArgsUsage:              "[binaries to update...]",
 		UseShortOptionHandling: true,
-		// NOTE: by default, urfave/cli prints flag errors and the help to
+		// NOTE: arguments after the first binary name are binary names too,
+		// not flags, as in urfave/cli v2. v3 parses flags anywhere by default.
+		StopOnNthArg: new(1),
+		// NOTE: by default, urfave/cli prints the help after a flag error to
 		// stdout, which must carry only the selected output format. Return
 		// the error instead; main prints it to stderr.
-		OnUsageError: func(_ *cli.Context, err error, _ bool) error {
-			return fmt.Errorf("incorrect usage: %w (run \"go-global-update --help\" for usage)", err)
+		OnUsageError: func(_ context.Context, _ *cli.Command, err error, _ bool) error {
+			return usageError(err)
 		},
+		// NOTE: urfave/cli v3 leaves the default of bool flags out of the help.
+		// DefaultText keeps the "(default: false)" that v2 showed.
 		Flags: []cli.Flag{
 			&cli.BoolFlag{
-				Name:  "debug",
-				Usage: "Display debug information",
+				Name:        "debug",
+				Usage:       "Display debug information",
+				DefaultText: "false",
 			},
 			&cli.BoolFlag{
-				Name:    "dry-run",
-				Aliases: []string{"n"},
-				Usage:   "Check which binaries are upgradable without actually installing new versions",
+				Name:        "dry-run",
+				Aliases:     []string{"n"},
+				Usage:       "Check which binaries are upgradable without actually installing new versions",
+				DefaultText: "false",
 			},
 			&cli.BoolFlag{
-				Name:    "verbose",
-				Aliases: []string{"v"},
-				Usage:   "Print the output of go install even when it succeeds",
+				Name:        "verbose",
+				Aliases:     []string{"v"},
+				Usage:       "Print the output of go install even when it succeeds",
+				DefaultText: "false",
 			},
 			&cli.BoolFlag{
-				Name:  "colors",
-				Usage: "Force using ANSI color codes in the output even if the output is not a TTY.\n\t\tTakes precedence over the NO_COLOR environment variable, which otherwise disables colors (see https://no-color.org/).",
+				Name:        "colors",
+				Usage:       "Force using ANSI color codes in the output even if the output is not a TTY.\n\t\tTakes precedence over the NO_COLOR environment variable, which otherwise disables colors (see https://no-color.org/).",
+				DefaultText: "false",
 			},
 			&cli.BoolFlag{
-				Name:    "force",
-				Aliases: []string{"f"},
-				Usage:   "Force reinstall all binaries, even if they do not need to be updated",
+				Name:        "force",
+				Aliases:     []string{"f"},
+				Usage:       "Force reinstall all binaries, even if they do not need to be updated",
+				DefaultText: "false",
 			},
 			&cli.IntFlag{
 				Name:    "jobs",
@@ -106,7 +120,7 @@ If arguments are provided, only those binaries will be updated.`,
 				Usage:   "Output `FORMAT`: " + updater.OutputFormatsHelp,
 			},
 		},
-		Action: func(c *cli.Context) error {
+		Action: func(_ context.Context, c *cli.Command) error {
 			// NOTE: parse the format before anything else, so an invalid one
 			// fails without running any go command.
 			outputFormat, err := updater.ParseOutputFormat(c.String("output"))
@@ -126,7 +140,7 @@ If arguments are provided, only those binaries will be updated.`,
 				DryRun:           c.Bool("dry-run"),
 				Verbose:          c.Bool("verbose"),
 				ForceReinstall:   c.Bool("force"),
-				BinariesToUpdate: c.Args().Slice(),
+				BinariesToUpdate: binaryNames(c.Args().Slice()),
 				Jobs:             c.Int("jobs"),
 			}
 
@@ -145,6 +159,135 @@ If arguments are provided, only those binaries will be updated.`,
 			)
 		},
 	}
+}
+
+// runApp runs app with args (the program name first), after checking the
+// flags before the first binary name (see checkLeadingFlags). It puts a "--"
+// before a first binary name that has whitespace before a "-", such as
+// " --force ": v3 trims it and reads a flag, v2 read a binary name.
+//
+// It also makes every argument after a "--" that comes before the first
+// binary name a binary name, even one that names a subcommand:
+// `go-global-update -- help` updates a binary named help. urfave/cli v3
+// drops that "--" and then picks a subcommand by the first argument after
+// it, so runApp doubles the "--": v3 drops the first one and keeps the
+// second as the first argument, which names no subcommand, so the root
+// action runs, and binaryNames drops the second one.
+func runApp(ctx context.Context, app *cli.Command, args []string) error {
+	terminator, err := checkLeadingFlags(app, args)
+	if err != nil {
+		return usageError(err)
+	}
+	if terminator >= 0 {
+		args = slices.Insert(slices.Clone(args), terminator, "--")
+	}
+
+	return app.Run(ctx, args)
+}
+
+// checkLeadingFlags checks the flags in args (the program name first) up to
+// the first positional argument or "--". It returns the index of that "--",
+// or of the first positional argument if it needs a "--" before it (see
+// runApp), or -1. It
+// rejects what urfave/cli v2 rejected and v3 lets through or reads
+// differently:
+//   - a flag the app does not define, even -1 or -!, which v3 takes for a
+//     positional argument
+//   - an inline value on a group of short flags, such as -vf=true, which v3
+//     gives to every flag of the group
+//   - two forms of the same flag, such as -n --dry-run=false, of which v3
+//     keeps the last value
+//   - bad flag syntax, such as ---n or -=x
+//
+// It runs before v3, so --help does not hide these errors. It does not check
+// flag values: v3 does, after it handles --help.
+func checkLeadingFlags(cmd *cli.Command, args []string) (int, error) {
+	forms := map[cli.Flag]string{}
+	use := func(flag cli.Flag, name string) error {
+		if form, ok := forms[flag]; ok && form != name {
+			return fmt.Errorf("cannot use two forms of the same flag: %s %s", form, name)
+		}
+		forms[flag] = name
+		return nil
+	}
+
+	for i := 1; i < len(args); i++ {
+		arg := args[i]
+		if arg == "--" {
+			return i, nil
+		}
+		if len(arg) < 2 || arg[0] != '-' {
+			// The first positional argument.
+			if strings.HasPrefix(strings.TrimSpace(arg), "-") {
+				return i, nil
+			}
+			return -1, nil
+		}
+
+		name := arg[1:]
+		long := name[0] == '-'
+		if long {
+			name = name[1:]
+		}
+		name, _, hasValue := strings.Cut(name, "=")
+		if name == "" || name[0] == '-' {
+			return -1, fmt.Errorf("bad flag syntax: %s", arg)
+		}
+
+		flags := []cli.Flag{lookupFlag(cmd, name)}
+		if flags[0] == nil && !long && !hasValue && cmd.UseShortOptionHandling {
+			// A group of short flags, such as -nv.
+			flags = flags[:0]
+			for _, r := range name {
+				flags = append(flags, lookupFlag(cmd, string(r)))
+			}
+		}
+		for j, flag := range flags {
+			if flag == nil {
+				return -1, fmt.Errorf("flag provided but not defined: -%s", name)
+			}
+			form := name
+			if len(flags) > 1 {
+				form = string([]rune(name)[j])
+			}
+			if err := use(flag, form); err != nil {
+				return -1, err
+			}
+		}
+		// Only the last flag of a group can take a value.
+		last, ok := flags[len(flags)-1].(cli.DocGenerationFlag)
+		if ok && last.TakesValue() && !hasValue {
+			i++
+		}
+	}
+
+	return -1, nil
+}
+
+// lookupFlag returns the flag of cmd named name, or nil. It knows the help
+// and version flags, which urfave/cli adds to cmd only when it runs.
+func lookupFlag(cmd *cli.Command, name string) cli.Flag {
+	for _, flag := range append([]cli.Flag{cli.HelpFlag, cli.VersionFlag}, cmd.Flags...) {
+		if flag != nil && slices.Contains(flag.Names(), name) {
+			return flag
+		}
+	}
+
+	return nil
+}
+
+func usageError(err error) error {
+	return fmt.Errorf("incorrect usage: %w (run \"go-global-update --help\" for usage)", err)
+}
+
+// binaryNames returns the root command's arguments without the "--" that
+// runApp adds.
+func binaryNames(args []string) []string {
+	if len(args) > 0 && args[0] == "--" {
+		return args[1:]
+	}
+
+	return args
 }
 
 // defaultJobs returns the default for --jobs: GOMAXPROCS capped at 8.

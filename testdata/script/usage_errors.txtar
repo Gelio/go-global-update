@@ -21,3 +21,66 @@ stderr 'incorrect usage: flag needs an argument: -o'
 exec go-global-update --help
 stdout 'GLOBAL OPTIONS'
 ! stderr .
+
+# Flags urfave/cli v3 would read differently than v2 are usage errors, found
+# before any go command runs, even after --help.
+exec go install example.com/hello@v1.0.0
+! exec go-global-update -o json -1 hello$exe
+! stdout .
+stderr 'incorrect usage: flag provided but not defined: -1 '
+
+! exec go-global-update -!
+! stdout .
+stderr 'incorrect usage: flag provided but not defined: -! '
+
+! exec go-global-update -nx
+! stdout .
+stderr 'incorrect usage: flag provided but not defined: -nx '
+
+! exec go-global-update --help --nonexistent
+! stdout .
+stderr 'incorrect usage: flag provided but not defined: -nonexistent '
+
+! exec go-global-update ---n
+! stdout .
+stderr 'incorrect usage: bad flag syntax: ---n '
+
+# Inline values on a group of short flags are not supported (v3 would set
+# every flag of the group); on a single short flag they are.
+! exec go-global-update -vf=true
+! stdout .
+stderr 'incorrect usage: flag provided but not defined: -vf '
+
+! exec go-global-update -nj=4
+! stdout .
+stderr 'incorrect usage: flag provided but not defined: -nj '
+
+exec go-global-update -j=4 -n hello$exe
+stdout 'hello(\.exe)?\s+v1.0.0\s+can upgrade to v1.1.0'
+
+# A trailing space in a flag name makes it unknown.
+! exec go-global-update '--force '
+! stdout .
+stderr 'incorrect usage: flag provided but not defined: -force  '
+
+# Whitespace in an inline value is part of the value.
+exec go-global-update -n '--output=go-template={{range .binaries}}{{.name}}{{end}} '
+stdout '^hello(\.exe)? $'
+
+# v3 would keep the last value and install.
+! exec go-global-update -n --dry-run=false hello$exe
+! stdout .
+stderr 'incorrect usage: cannot use two forms of the same flag: n dry-run '
+
+! exec go-global-update -j 2 -nv --jobs=3
+! stdout .
+stderr 'incorrect usage: cannot use two forms of the same flag: j jobs '
+
+# The same form twice is fine.
+exec go-global-update -n -n -nv hello$exe
+stdout 'hello(\.exe)?\s+v1.0.0\s+can upgrade to v1.1.0'
+
+# Flag values are checked after --help, which wins.
+exec go-global-update --help --jobs invalid
+stdout 'GLOBAL OPTIONS'
+! stderr .
