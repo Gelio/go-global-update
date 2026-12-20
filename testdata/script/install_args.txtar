@@ -1,0 +1,10 @@
+# `go install` gets the exact version that was compared, never @latest, and a
+# binary named twice on the command line is installed once.
+exec go install example.com/hello@v1.0.0
+exec go-global-update --debug hello$exe hello$exe
+stdout -count=1 '^hello(\.exe)?\s+v1.0.0\s+can upgrade to v1.1.0'
+stdout -count=1 'Upgrading hello(\.exe)? to v1.1.0 ... ✅'
+stderr -count=1 'args="\[install example.com/hello@v1.1.0\]"'
+! stderr 'args="\[install [^]]*@latest\]"'
+exec go version -m $GOBIN/hello$exe
+stdout 'mod\s+example.com/hello\s+v1.1.0\s'
