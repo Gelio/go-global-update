@@ -2,6 +2,10 @@ version: 2
 updates:
   - package-ecosystem: github-actions
     directory: /
+    # The auto-merge workflow runs this action with a write token on
+    # pull_request, so a new version is adopted by hand after review
+    ignore:
+      - dependency-name: dependabot/fetch-metadata
     commit-message:
       prefix: chore
       include: scope

@@ -1,10 +1,20 @@
 name: Dependabot auto-merge
-# pull_request_target runs this file and its pinned actions from main, not
-# from the pull request, so a Dependabot PR that bumps an action used here
-# cannot run the new version with the app key before review. Never check out
-# the pull request's code in this workflow.
+# GitHub's documented pattern: on pull_request, Dependabot's runs get a
+# GITHUB_TOKEN with the permissions the job asks for, so no secret or app key
+# is needed. pull_request_target is avoided on purpose: GitHub blocks it in
+# public repositories by default, and it runs with access to secrets.
+#
+# On pull_request this file and its actions come from the pull request, so a
+# Dependabot PR that bumps an action used here would run the new version with
+# this job's write token before review. Dependabot therefore never proposes
+# dependabot/fetch-metadata updates (see .github/dependabot.yml), and GitHub
+# Actions updates are never auto-merged: they need a manual review, which also
+# avoids GITHUB_TOKEN merges of workflow-file changes.
+#
+# Merges made with GITHUB_TOKEN do not trigger push workflows on main, so
+# release-please also runs on a daily schedule to pick them up.
 on:
-  pull_request_target:
+  pull_request:
     types: [opened, synchronize, reopened]
 
 permissions:
@@ -17,48 +27,30 @@ concurrency:
 jobs:
   auto-merge:
     runs-on: ubuntu-latest
+    timeout-minutes: 5
     # Only runs that Dependabot itself triggers, not a maintainer's push or
     # reopen on a Dependabot PR
     if: |-
       github.event.pull_request.user.login == 'dependabot[bot]' &&
       github.actor == 'dependabot[bot]' &&
       github.repository == 'Gelio/go-global-update'
-    # The app token does the merge, so GITHUB_TOKEN only reads the PR
     permissions:
-      contents: read
-      pull-requests: read
+      contents: write
+      pull-requests: write
     steps:
-      # Merge with a GitHub App token, not GITHUB_TOKEN: merges made with
-      # GITHUB_TOKEN do not trigger workflows on the resulting push to main.
-      # pull_request_target runs read GitHub Actions secrets, not Dependabot
-      # secrets, so both values are stored as Actions secrets.
-      - uses: actions/create-github-app-token@acaece7d8da19e4b5d04e168913c70a76932682e # v3.5.0
-        id: app-token
-        with:
-          client-id: ${{ secrets.RELEASE_BOT_CLIENT_ID }}
-          private-key: ${{ secrets.RELEASE_BOT_PRIVATE_KEY }}
-          permission-contents: write
-          permission-pull-requests: write
-          # GitHub Actions updates change files in .github/workflows
-          permission-workflows: write
-
       - uses: dependabot/fetch-metadata@25dd0e34f4fe68f24cc83900b1fe3fe149efef98 # v3.1.0
         id: metadata
 
       # --match-head-commit binds the merge to the commit classified above,
       # so a later push to the branch cannot ride on this approval.
-      # Updates to actions that receive the app key stay manual, so a new
-      # version of them is reviewed before it becomes trusted on main.
       - name: Enable auto-merge for minor and patch updates
         if: |-
+          steps.metadata.outputs.package-ecosystem != 'github_actions' &&
           (steps.metadata.outputs.update-type == 'version-update:semver-minor' ||
-           steps.metadata.outputs.update-type == 'version-update:semver-patch') &&
-          !contains(steps.metadata.outputs.dependency-names, 'actions/create-github-app-token') &&
-          !contains(steps.metadata.outputs.dependency-names, 'dependabot/fetch-metadata') &&
-          !contains(steps.metadata.outputs.dependency-names, 'googleapis/release-please-action')
+           steps.metadata.outputs.update-type == 'version-update:semver-patch')
         run:
           gh pr merge --auto --merge --match-head-commit "$HEAD_SHA" "$PR_URL"
         env:
           PR_URL: ${{ github.event.pull_request.html_url }}
           HEAD_SHA: ${{ github.event.pull_request.head.sha }}
-          GH_TOKEN: ${{ steps.app-token.outputs.token }}
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}

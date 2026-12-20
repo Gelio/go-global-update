@@ -87,20 +87,21 @@ earlier use the previous section headings.
 ## Dependency updates
 
 [Dependabot](.github/dependabot.yml) opens weekly pull requests for Go modules,
-GitHub Actions, and npm packages. Minor and patch updates merge automatically
-once the required checks pass. Major updates arrive as separate pull requests
-and need a manual review and merge. So do updates to the actions that receive
-the app key (`actions/create-github-app-token`, `dependabot/fetch-metadata`,
-`googleapis/release-please-action`), so a new version of them is reviewed before
-it becomes trusted.
+GitHub Actions, and npm packages. Minor and patch updates of Go modules and npm
+packages merge automatically once the required checks pass. Major updates and
+all GitHub Actions updates need a manual review and merge. Dependabot does not
+update `dependabot/fetch-metadata`, which runs with a write token in the
+auto-merge workflow: update its pin by hand after reviewing the new version.
 
-The [auto-merge workflow](.github/workflows/dependabot-auto-merge.yml) merges
-with the `gelio-release-bot` GitHub App. It runs on `pull_request_target`, which
-reads GitHub Actions secrets, not Dependabot secrets, so store
-`RELEASE_BOT_CLIENT_ID` and `RELEASE_BOT_PRIVATE_KEY` under **Settings > Secrets
-and variables > Actions**. GitHub blocks `pull_request_target` in public
-repositories by default, so the repository's Actions policies (**Settings >
-Actions > Policies**) must allow it for this workflow.
+With strict branch protection, a second Dependabot pull request falls behind
+`main` once the first merges. If Dependabot does not rebase it, comment
+`@dependabot rebase`.
+
+The [auto-merge workflow](.github/workflows/dependabot-auto-merge.yml) runs on
+`pull_request` and merges with the workflow's `GITHUB_TOKEN`, so it needs no
+secrets. Merges made with `GITHUB_TOKEN` do not trigger workflows on `main`, so
+the release workflow's daily scheduled run picks up Dependabot merges (or run it
+by hand from the Actions tab).
 
 Dependabot commits use these prefixes:
 
