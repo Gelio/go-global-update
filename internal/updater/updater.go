@@ -9,7 +9,6 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
-	"text/tabwriter"
 
 	"github.com/Gelio/go-global-update/internal/colors"
 	"github.com/Gelio/go-global-update/internal/gobinaries"
@@ -18,8 +17,11 @@ import (
 )
 
 type Options struct {
+	// Verbose prints the output of successful installs too.
 	Verbose bool
 	DryRun  bool
+	// Output is the format of the summary.
+	Output OutputFormat
 	// List of binary names to update.
 	// If empty, will update all binaries in GOBIN
 	BinariesToUpdate []string
@@ -83,7 +85,7 @@ func UpdateBinaries(
 	// Non-Go files found in GOBIN (for example scripts) are skipped, but a
 	// binary named on the command line must be inspectable.
 	skipNotGo := len(options.BinariesToUpdate) == 0
-	err = printBinariesSummary(introspectionResults, out, colorsFactory, options.Verbose, skipNotGo)
+	err = newSummaryPrinter(options.Output, out, colorsFactory).print(introspectionResults, skipNotGo)
 	if err != nil {
 		return err
 	}
@@ -135,66 +137,6 @@ func resolveBinaryNames(binariesToUpdate []string, lister gobinaries.DirectoryLi
 	}
 
 	return binaryNames, err
-}
-
-func printBinariesSummary(
-	introspectionResults []gobinaries.IntrospectionResult,
-	out io.Writer,
-	colorsFactory *colors.DecoratorFactory,
-	verbose bool,
-	skipNotGo bool,
-) error {
-	tabWriter := tabwriter.NewWriter(out, 0, 0, 6, ' ', tabwriter.StripEscape)
-	fmt.Fprintln(tabWriter, "Binary\tCurrent version\tStatus")
-
-	var notes []string
-
-	for _, result := range introspectionResults {
-		if isSkippedNotGo(result, skipNotGo) {
-			notes = append(notes, fmt.Sprintf("Skipping %s: %v", result.Name, gobinaries.ErrNotGoBinary))
-			continue
-		}
-		if result.Error != nil {
-			notes = append(notes, result.Error.Error())
-			continue
-		}
-
-		binary := result.Binary
-		var latestVersionInfo string
-		switch binary.UpgradeStatus() {
-		case gobinaries.StatusCanUpgrade:
-			latestVersionInfo = fmt.Sprintf("can upgrade to %s", colorsFactory.NewDecorator(color.FgGreen)(binary.LatestVersion))
-		case gobinaries.StatusUpToDate:
-			latestVersionInfo = "up-to-date"
-		case gobinaries.StatusAhead:
-			latestVersionInfo = fmt.Sprintf("newer than latest %s", binary.LatestVersion)
-		default:
-			latestVersionInfo = colorsFactory.NewDecorator(color.FgYellow)("cannot upgrade")
-		}
-
-		name := binary.Name
-		if verbose {
-			name = binary.PathURL
-		}
-
-		// NOTE: only the last column can safely use ANSI color codes. Otherwise,
-		// column widths can be mismatched due to color codes used only in some
-		// rows.
-		// @see https://stackoverflow.com/questions/35398497/how-do-i-get-colors-to-work-with-golang-tabwriter
-		fmt.Fprintf(tabWriter, "%s\t%s\t%s\n", name, binary.Version, latestVersionInfo)
-	}
-
-	if err := tabWriter.Flush(); err != nil {
-		return fmt.Errorf("could not print the binaries summary: %w", err)
-	}
-
-	for _, note := range notes {
-		if _, writeErr := fmt.Fprintln(out, note); writeErr != nil {
-			return fmt.Errorf("could not print the binaries summary: %w", writeErr)
-		}
-	}
-
-	return nil
 }
 
 func updateBinaries(

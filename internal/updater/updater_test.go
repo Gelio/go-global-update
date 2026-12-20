@@ -524,6 +524,25 @@ Skipping reinstalling gofumpt
 	}
 }
 
+func TestVerboseDoesNotChangeTable(t *testing.T) {
+	gofumpt := gobinariestest.GetGofumptMockBinary()
+	var output bytes.Buffer
+	lister := gobinariestest.TestSuccessDirectoryLister{Entries: []string{gofumpt.Binary.Name}}
+	cmdRunner := goclitest.TestGoCmdRunner{Responses: []goclitest.MockResponse{
+		gobinMockResponse(),
+		gobinariestest.GetModuleInfoMockResponse(gofumpt),
+		gobinariestest.GetLatestVersionMockResponse(gofumpt.Binary),
+	}}
+	colorsFactory := colors.NewFactory(false)
+	options := Options{DryRun: true, Verbose: true, Jobs: 4}
+
+	err := UpdateBinaries(slog.New(slog.DiscardHandler), options, &output, &colorsFactory, &cmdRunner, &lister)
+
+	require.NoError(t, err)
+	assert.Regexp(t, `(?m)^gofumpt\s+v0.3.0\s+up-to-date$`, output.String())
+	assert.NotContains(t, output.String(), "mvdan.cc/gofumpt")
+}
+
 func TestForceWithUnknownLatestVersionSkips(t *testing.T) {
 	gofumpt := gobinariestest.GetGofumptMockBinary()
 	gofumpt.Binary.LatestVersion = ""

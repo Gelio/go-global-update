@@ -105,6 +105,9 @@ go-global-update
 # Show available versions without installing them
 go-global-update --dry-run
 
+# Also show each binary's module path
+go-global-update --dry-run -o wide
+
 # Update only some binaries (on Windows: gofumpt.exe ...)
 go-global-update gofumpt gopls shfmt
 
@@ -121,15 +124,16 @@ go-global-update --debug
 Options (from `go-global-update --help`):
 
 ```text
---debug         Display debug information (default: false)
---dry-run, -n   Check which binaries are upgradable without actually installing new versions (default: false)
---verbose, -v   Include more detailed information in the logs (default: false)
---colors        Force using ANSI color codes in the output even if the output is not a TTY.
-                  Takes precedence over the NO_COLOR environment variable, which otherwise disables colors (see https://no-color.org/). (default: false)
---force, -f     Force reinstall all binaries, even if they do not need to be updated (default: false)
---jobs N, -j N  Run at most N go commands (version checks and installs) in parallel (default: 8)
---help, -h      show help
---version, -V   print the version (default: false)
+--debug                     Display debug information (default: false)
+--dry-run, -n               Check which binaries are upgradable without actually installing new versions (default: false)
+--verbose, -v               Print the output of go install even when it succeeds (default: false)
+--colors                    Force using ANSI color codes in the output even if the output is not a TTY.
+                              Takes precedence over the NO_COLOR environment variable, which otherwise disables colors (see https://no-color.org/). (default: false)
+--force, -f                 Force reinstall all binaries, even if they do not need to be updated (default: false)
+--jobs N, -j N              Run at most N go commands (version checks and installs) in parallel (default: 8)
+--output FORMAT, -o FORMAT  Output FORMAT: table or wide (default: "table")
+--help, -h                  show help
+--version, -V               print the version (default: false)
 ```
 
 `--jobs` defaults to `GOMAXPROCS` (usually the number of CPUs), capped at 8.

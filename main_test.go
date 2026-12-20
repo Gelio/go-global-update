@@ -11,6 +11,8 @@ import (
 	"runtime/debug"
 	"testing"
 
+	"github.com/Gelio/go-global-update/internal/gocli"
+	"github.com/Gelio/go-global-update/internal/goclitest"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -33,6 +35,23 @@ func TestLogColorsEnabled(t *testing.T) {
 	assert.True(t, logColorsEnabled(false, true, env(map[string]string{"NO_COLOR": ""})), "NO_COLOR empty")
 	assert.False(t, logColorsEnabled(false, true, env(map[string]string{"TERM": "dumb"})), "dumb terminal")
 	assert.True(t, logColorsEnabled(true, false, env(map[string]string{"NO_COLOR": "1"})), "--colors forces colors")
+}
+
+// An invalid -o value fails before any go command runs.
+func TestInvalidOutputRunsNoGoCommand(t *testing.T) {
+	for _, value := range []string{"yaml", "go-template", "go-template="} {
+		t.Run(value, func(t *testing.T) {
+			app := newApp(func(*slog.Logger) gocli.GoCmdRunner {
+				return &goclitest.TestGoCmdRunner{OnRun: func(args []string) {
+					t.Errorf("unexpected go command: %v", args)
+				}}
+			})
+
+			err := app.Run([]string{"go-global-update", "--dry-run", "-o", value})
+
+			assert.Error(t, err)
+		})
+	}
 }
 
 func TestVersionFromBuildInfo(t *testing.T) {

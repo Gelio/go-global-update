@@ -19,6 +19,19 @@ import (
 )
 
 func main() {
+	app := newApp(func(logger *slog.Logger) gocli.GoCmdRunner {
+		cmdRunner := gocli.NewCmdRunner(logger)
+		return &cmdRunner
+	})
+
+	if err := app.Run(os.Args); err != nil {
+		log.Fatalf("could not run command: %v", err)
+	}
+}
+
+// newApp builds the CLI. newCmdRunner creates the runner of go commands once
+// the flags are valid.
+func newApp(newCmdRunner func(*slog.Logger) gocli.GoCmdRunner) *cli.App {
 	// NOTE: re-define the version flag to use `V` instead of `v` as the alias
 	// `-v` belongs to the `--verbose` flag
 	cli.VersionFlag = &cli.BoolFlag{
@@ -27,7 +40,7 @@ func main() {
 		Usage:   "print the version",
 	}
 
-	app := &cli.App{
+	return &cli.App{
 		Name:  "go-global-update",
 		Usage: "Update globally installed go binaries.",
 		UsageText: `go-global-update [global options] [binaries to update...]
@@ -35,7 +48,8 @@ func main() {
 Examples:
 
 go-global-update gofumpt gopls shfmt
-go-global-update --dry-run`,
+go-global-update --dry-run
+go-global-update -n -o wide`,
 		Description: `By default it will update all upgradable binaries in GOBIN.
 If arguments are provided, only those binaries will be updated.`,
 		Version:                versionFromBuildInfo(debug.ReadBuildInfo()),
@@ -54,7 +68,7 @@ If arguments are provided, only those binaries will be updated.`,
 			&cli.BoolFlag{
 				Name:    "verbose",
 				Aliases: []string{"v"},
-				Usage:   "Include more detailed information in the logs",
+				Usage:   "Print the output of go install even when it succeeds",
 			},
 			&cli.BoolFlag{
 				Name:  "colors",
@@ -71,16 +85,30 @@ If arguments are provided, only those binaries will be updated.`,
 				Value:   defaultJobs(runtime.GOMAXPROCS(0)),
 				Usage:   "Run at most `N` go commands (version checks and installs) in parallel",
 			},
+			&cli.StringFlag{
+				Name:    "output",
+				Aliases: []string{"o"},
+				Value:   "table",
+				Usage:   "Output `FORMAT`: " + updater.OutputFormatsHelp,
+			},
 		},
 		Action: func(c *cli.Context) error {
+			// NOTE: parse the format before anything else, so an invalid one
+			// fails without running any go command.
+			outputFormat, err := updater.ParseOutputFormat(c.String("output"))
+			if err != nil {
+				return err
+			}
+
 			forceColors := c.Bool("colors")
 			colorsDecoratorFactory := colors.NewFactory(forceColors)
 
 			logger := newLogger(c.Bool("debug"), forceColors)
 
-			cmdRunner := gocli.NewCmdRunner(logger)
+			cmdRunner := newCmdRunner(logger)
 
 			options := updater.Options{
+				Output:           outputFormat,
 				DryRun:           c.Bool("dry-run"),
 				Verbose:          c.Bool("verbose"),
 				ForceReinstall:   c.Bool("force"),
@@ -92,20 +120,15 @@ If arguments are provided, only those binaries will be updated.`,
 				return fmt.Errorf("--dry-run and --force options cannot be used together")
 			}
 
-			err := updater.UpdateBinaries(
+			return updater.UpdateBinaries(
 				logger,
 				options,
 				os.Stdout,
 				&colorsDecoratorFactory,
-				&cmdRunner,
+				cmdRunner,
 				&gobinaries.FilesystemDirectoryLister{},
 			)
-			return err
 		},
-	}
-
-	if err := app.Run(os.Args); err != nil {
-		log.Fatalf("could not run command: %v", err)
 	}
 }
 

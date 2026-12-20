@@ -1,0 +1,19 @@
+# -o wide adds the module path, which can differ from the package path.
+exec go install example.com/moved/cmd/moved@v1.0.0
+exec go-global-update -n -o wide
+stdout '^Binary\s+Module\s+Current version\s+Status$'
+stdout '^moved(\.exe)?\s+example.com/moved\s+v1.0.0\s+can upgrade to v1.1.0$'
+! stdout 'example.com/moved/cmd/moved'
+
+# --output=wide is the same.
+exec go-global-update -n --output=wide
+stdout '^moved(\.exe)?\s+example.com/moved\s+v1.0.0'
+
+# An unknown format fails before anything runs.
+! exec go-global-update -o yaml
+stderr 'unknown output format "yaml"'
+! stdout .
+
+# --verbose only controls the install log now.
+exec go-global-update --help
+stdout '--verbose, -v\s+Print the output of go install even when it succeeds'
