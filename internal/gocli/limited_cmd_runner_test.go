@@ -36,16 +36,24 @@ func (r *blockingRunner) RunGoCommandStdout(args ...string) (string, error) {
 
 func (r *blockingRunner) WithDir(string) gocli.GoCmdRunner { return r }
 
+func (r *blockingRunner) WithEnv(...string) gocli.GoCmdRunner { return r }
+
+func (r *blockingRunner) WithTimeout(time.Duration) gocli.GoCmdRunner { return r }
+
 func TestLimitedCmdRunnerBoundsConcurrency(t *testing.T) {
 	inner := &blockingRunner{release: make(chan struct{})}
 	limited := gocli.NewLimitedCmdRunner(inner, 3)
-	inDir := limited.WithDir("/elsewhere") // must share the same slots
+	inDir := limited.WithDir("/elsewhere")                           // must share the same slots
+	withEnv := limited.WithEnv("GOPROXY=off").WithTimeout(time.Hour) // and so must this one
 
 	var wg sync.WaitGroup
 	for i := range 10 {
 		runner := gocli.GoCmdRunner(limited)
-		if i%2 == 0 {
+		switch i % 4 {
+		case 0:
 			runner = inDir
+		case 1:
+			runner = withEnv
 		}
 		run := runner.RunGoCommand
 		if i%3 == 0 {

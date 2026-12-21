@@ -4,6 +4,7 @@
   "gobin": "/home/test/go/bin",
   "binaries": [
     {
+      "pin": null,
       "name": "gofumpt",
       "path": "/home/test/go/bin/gofumpt",
       "package": "mvdan.cc/gofumpt",
@@ -22,9 +23,17 @@
         "succeeded": true,
         "error": "",
         "output": ""
+      },
+      "newerMajor": {
+        "status": "none",
+        "module": "",
+        "package": "",
+        "version": "",
+        "error": ""
       }
     },
     {
+      "pin": null,
       "name": "gofumpt-old",
       "path": "/home/test/go/bin/gofumpt-old",
       "package": "mvdan.cc/gofumpt",
@@ -43,9 +52,17 @@
         "succeeded": true,
         "error": "",
         "output": ""
+      },
+      "newerMajor": {
+        "status": "none",
+        "module": "",
+        "package": "",
+        "version": "",
+        "error": ""
       }
     },
     {
+      "pin": null,
       "name": "shfmt",
       "path": "/home/test/go/bin/shfmt",
       "package": "mvdan.cc/sh/v3/cmd/shfmt",
@@ -64,9 +81,17 @@
         "succeeded": true,
         "error": "",
         "output": "go: downloading mvdan.cc/sh/v3 v3.4.3"
+      },
+      "newerMajor": {
+        "status": "available",
+        "module": "mvdan.cc/sh/v4",
+        "package": "mvdan.cc/sh/v4/cmd/shfmt",
+        "version": "v4.0.0",
+        "error": ""
       }
     },
     {
+      "pin": null,
       "name": "gopls",
       "path": "/home/test/go/bin/gopls",
       "package": "golang.org/x/tools/gopls",
@@ -79,9 +104,17 @@
       "action": "skip",
       "skipReason": "newer-than-latest",
       "problems": [],
-      "install": null
+      "install": null,
+      "newerMajor": {
+        "status": "none",
+        "module": "",
+        "package": "",
+        "version": "",
+        "error": ""
+      }
     },
     {
+      "pin": null,
       "name": "odd",
       "path": "/home/test/go/bin/odd",
       "package": "example.com/odd",
@@ -94,9 +127,17 @@
       "action": "skip",
       "skipReason": "unknown-latest-version",
       "problems": [],
-      "install": null
+      "install": null,
+      "newerMajor": {
+        "status": "unknown",
+        "module": "",
+        "package": "",
+        "version": "",
+        "error": "could not look up example.com/odd/v2@latest: exit status 1\ngo: module example.com/odd/v2: Get \"https://proxy.golang.org/example.com/odd/v2/@v/list\": dial tcp: i/o timeout"
+      }
     },
     {
+      "pin": null,
       "name": "built",
       "path": "/home/test/go/bin/built",
       "package": "command-line-arguments",
@@ -115,9 +156,11 @@
           "hint": ""
         }
       ],
-      "install": null
+      "install": null,
+      "newerMajor": null
     },
     {
+      "pin": null,
       "name": "vcs",
       "path": "/home/test/go/bin/vcs",
       "package": "example.com/vcs",
@@ -136,9 +179,17 @@
           "hint": ""
         }
       ],
-      "install": null
+      "install": null,
+      "newerMajor": {
+        "status": "none",
+        "module": "",
+        "package": "",
+        "version": "",
+        "error": ""
+      }
     },
     {
+      "pin": null,
       "name": "tagged",
       "path": "/home/test/go/bin/tagged",
       "package": "example.com/tagged/cmd/tagged",
@@ -166,9 +217,17 @@
         "succeeded": false,
         "error": "exit status 1",
         "output": "go: example.com/tagged/cmd/tagged@v1.1.0: module example.com/tagged@v1.1.0 found, but does not contain package example.com/tagged/cmd/tagged"
+      },
+      "newerMajor": {
+        "status": "available",
+        "module": "example.com/tagged/v2",
+        "package": "example.com/tagged/v2/cmd/tagged",
+        "version": "v2.1.0",
+        "error": ""
       }
     },
     {
+      "pin": null,
       "name": "newgo",
       "path": "/home/test/go/bin/newgo",
       "package": "example.com/newgo",
@@ -193,6 +252,13 @@
         "succeeded": false,
         "error": "exit status 1",
         "output": "go: example.com/newgo@v1.1.0 requires go >= 1.99.0 (running go 1.26.0; GOTOOLCHAIN=local)"
+      },
+      "newerMajor": {
+        "status": "none",
+        "module": "",
+        "package": "",
+        "version": "",
+        "error": ""
       }
     }
   ],

@@ -3,4 +3,4 @@ exec go install example.com/hello/v2@v2.0.0
 exec go-global-update -n
 stdout 'hello(\.exe)?\s+v2.0.0\s+up-to-date'
 exec go-global-update -n -o wide
-stdout 'hello(\.exe)?\s+example.com/hello/v2\s+v2.0.0\s+up-to-date'
+stdout 'hello(\.exe)?\s+example.com/hello/v2\s+v2.0.0\s+-\s+up-to-date'

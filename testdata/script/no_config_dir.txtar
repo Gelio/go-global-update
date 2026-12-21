@@ -1,0 +1,14 @@
+# Without a user config directory, such as in a container, there are no pins
+# and updates work.
+[!linux] skip 'the environment variables differ'
+
+exec go install example.com/hello@v1.0.0
+env GO_GLOBAL_UPDATE_CONFIG=
+env HOME=
+env XDG_CONFIG_HOME=
+exec go-global-update -n
+stdout '^hello\s+v1.0.0\s+can upgrade to v1.1.0'
+
+# pin has nowhere to write to.
+! exec go-global-update pin hello@v1.0.0
+stderr 'neither \$XDG_CONFIG_HOME nor \$HOME are defined'

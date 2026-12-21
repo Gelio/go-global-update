@@ -9,6 +9,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/Gelio/go-global-update/internal/config"
 	"github.com/Gelio/go-global-update/internal/gobinaries"
 	"github.com/Gelio/go-global-update/internal/gobinariestest"
 	"github.com/Gelio/go-global-update/internal/goclitest"
@@ -452,4 +453,36 @@ func TestLatestVersionIgnoresStderrWarnings(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, "v0.4.0", binary.LatestVersion)
 	assert.Equal(t, gobinaries.StatusCanUpgrade, binary.UpgradeStatus())
+}
+
+func TestPinnedDestination(t *testing.T) {
+	for _, tc := range []struct {
+		name, module, query, version string
+	}{
+		{"matching", "example.com/hello", "latest", "v1.1.0"},
+		{"wrong package", "example.com/other", "latest", "v1.1.0"},
+		{"own pin", "example.com/hello", "v1.0.1", "v1.0.1"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			runner := goclitest.TestGoCmdRunner{Responses: []goclitest.MockResponse{
+				goclitest.GetModuleInfoMockResponse(gobinariestest.GOBIN, "hello-copy", "hello-copy: go1.25\n path example.com/hello\n mod example.com/hello v1.0.0"),
+				{Args: []string{"list", "-m", "-f", "{{.Version}}", "example.com/hello@" + tc.query}, Output: tc.version},
+			}}
+			i := gobinaries.NewIntrospecter(&runner, gobinariestest.GOBIN, slog.New(slog.DiscardHandler))
+			i.Pins = map[string]config.Pin{"hello": {Module: tc.module, Version: "v1.0.0"}}
+			if tc.name == "own pin" {
+				i.Pins["hello-copy"] = config.Pin{Module: tc.module, Version: tc.query}
+			}
+			b, err := i.Introspect("hello-copy")
+			require.NoError(t, err)
+			assert.True(t, b.PinnedDestination)
+			assert.Equal(t, tc.version, b.LatestVersion)
+			if tc.name == "own pin" {
+				require.NotNil(t, b.Pin)
+				assert.Equal(t, tc.query, b.Pin.Version)
+			} else {
+				assert.Nil(t, b.Pin)
+			}
+		})
+	}
 }

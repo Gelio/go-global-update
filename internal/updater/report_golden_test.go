@@ -41,7 +41,7 @@ func mockBinary(name, pkg, module, version, latest, extra string) gobinariestest
 // reportFixture covers every status and action, a command-line-arguments
 // build with a module, a VCS-stamped build, build tags, a renamed copy,
 // installs that succeed (with output) or fail with E002 or E005, an
-// inspection error and a skipped non-Go file.
+// inspection error, a skipped non-Go file, and every newer major outcome.
 func reportFixture() (names []string, responses []goclitest.MockResponse) {
 	gofumpt := mockBinary("gofumpt", "mvdan.cc/gofumpt", "mvdan.cc/gofumpt", "v0.3.0", "v0.3.0", "")
 	renamed := mockBinary("gofumpt-old", "mvdan.cc/gofumpt", "mvdan.cc/gofumpt", "v0.2.0", "v0.3.0", "")
@@ -62,6 +62,36 @@ func reportFixture() (names []string, responses []goclitest.MockResponse) {
 		}
 	}
 	names = append(names, "broken", "notes.txt")
+
+	// The newer major probes run without GOPROXY's direct entry.
+	probeEnv := []string{"GOPROXY=https://proxy.golang.org"}
+	probe := func(module, version string) goclitest.MockResponse {
+		r := goclitest.MockResponse{Args: gobinaries.MajorProbeArgs(module), Output: version}
+		r.Env = probeEnv
+		r.Timeout = newerMajorTimeout
+		return r
+	}
+	missing := func(module string) goclitest.MockResponse {
+		r := probe(module, "")
+		r.Stderr = "go: module " + module + ": reading https://proxy.golang.org/" + module + "/@v/list: 404 Not Found"
+		r.Error = &goclitest.ExitError{Code: 1}
+		return r
+	}
+	failed := probe("example.com/odd/v2", "")
+	failed.Stderr = `go: module example.com/odd/v2: Get "https://proxy.golang.org/example.com/odd/v2/@v/list": dial tcp: i/o timeout`
+	failed.Error = &goclitest.ExitError{Code: 1}
+	responses = append(responses,
+		goproxyMockResponse("https://proxy.golang.org,direct"),
+		missing("mvdan.cc/gofumpt/v2"),
+		probe("mvdan.cc/sh/v4", "v4.0.0"),
+		missing("mvdan.cc/sh/v5"),
+		missing("golang.org/x/tools/gopls/v2"),
+		failed,
+		missing("example.com/vcs/v2"),
+		probe("example.com/tagged/v2", "v2.1.0"),
+		missing("example.com/tagged/v3"),
+		missing("example.com/newgo/v2"),
+	)
 
 	responses = append(responses,
 		gobinMockResponse(),
@@ -126,7 +156,8 @@ func TestReportGolden(t *testing.T) {
 	t.Run("template", func(t *testing.T) {
 		tmpl := `go-template={{.gobin}} dry-run={{.dryRun}}
 {{range .binaries}}{{.name}}	{{.package}}	{{.status}}	{{.action}}{{with .skipReason}} ({{.}}){{end}}` +
-			`{{with .install}} succeeded={{.succeeded}}{{end}}{{range .problems}} {{.code}}{{end}}
+			`{{with .install}} succeeded={{.succeeded}}{{end}}{{range .problems}} {{.code}}{{end}}` +
+			`{{with .newerMajor}} major={{.status}}{{with .version}}:{{.}}{{end}}{{end}}
 {{end}}{{range .errors}}error: {{.name}}
 {{end}}{{range .skipped}}skipped: {{.name}} ({{.reason}})
 {{end}}`

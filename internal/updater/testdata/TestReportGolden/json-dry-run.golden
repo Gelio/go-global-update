@@ -4,6 +4,7 @@
   "gobin": "/home/test/go/bin",
   "binaries": [
     {
+      "pin": null,
       "name": "gofumpt",
       "path": "/home/test/go/bin/gofumpt",
       "package": "mvdan.cc/gofumpt",
@@ -16,9 +17,17 @@
       "action": "none",
       "skipReason": "",
       "problems": [],
-      "install": null
+      "install": null,
+      "newerMajor": {
+        "status": "none",
+        "module": "",
+        "package": "",
+        "version": "",
+        "error": ""
+      }
     },
     {
+      "pin": null,
       "name": "gofumpt-old",
       "path": "/home/test/go/bin/gofumpt-old",
       "package": "mvdan.cc/gofumpt",
@@ -31,9 +40,17 @@
       "action": "upgrade",
       "skipReason": "",
       "problems": [],
-      "install": null
+      "install": null,
+      "newerMajor": {
+        "status": "none",
+        "module": "",
+        "package": "",
+        "version": "",
+        "error": ""
+      }
     },
     {
+      "pin": null,
       "name": "shfmt",
       "path": "/home/test/go/bin/shfmt",
       "package": "mvdan.cc/sh/v3/cmd/shfmt",
@@ -46,9 +63,17 @@
       "action": "upgrade",
       "skipReason": "",
       "problems": [],
-      "install": null
+      "install": null,
+      "newerMajor": {
+        "status": "available",
+        "module": "mvdan.cc/sh/v4",
+        "package": "mvdan.cc/sh/v4/cmd/shfmt",
+        "version": "v4.0.0",
+        "error": ""
+      }
     },
     {
+      "pin": null,
       "name": "gopls",
       "path": "/home/test/go/bin/gopls",
       "package": "golang.org/x/tools/gopls",
@@ -61,9 +86,17 @@
       "action": "none",
       "skipReason": "",
       "problems": [],
-      "install": null
+      "install": null,
+      "newerMajor": {
+        "status": "none",
+        "module": "",
+        "package": "",
+        "version": "",
+        "error": ""
+      }
     },
     {
+      "pin": null,
       "name": "odd",
       "path": "/home/test/go/bin/odd",
       "package": "example.com/odd",
@@ -76,9 +109,17 @@
       "action": "none",
       "skipReason": "",
       "problems": [],
-      "install": null
+      "install": null,
+      "newerMajor": {
+        "status": "unknown",
+        "module": "",
+        "package": "",
+        "version": "",
+        "error": "could not look up example.com/odd/v2@latest: exit status 1\ngo: module example.com/odd/v2: Get \"https://proxy.golang.org/example.com/odd/v2/@v/list\": dial tcp: i/o timeout"
+      }
     },
     {
+      "pin": null,
       "name": "built",
       "path": "/home/test/go/bin/built",
       "package": "command-line-arguments",
@@ -97,9 +138,11 @@
           "hint": ""
         }
       ],
-      "install": null
+      "install": null,
+      "newerMajor": null
     },
     {
+      "pin": null,
       "name": "vcs",
       "path": "/home/test/go/bin/vcs",
       "package": "example.com/vcs",
@@ -118,9 +161,17 @@
           "hint": ""
         }
       ],
-      "install": null
+      "install": null,
+      "newerMajor": {
+        "status": "none",
+        "module": "",
+        "package": "",
+        "version": "",
+        "error": ""
+      }
     },
     {
+      "pin": null,
       "name": "tagged",
       "path": "/home/test/go/bin/tagged",
       "package": "example.com/tagged/cmd/tagged",
@@ -136,9 +187,17 @@
       "action": "upgrade",
       "skipReason": "",
       "problems": [],
-      "install": null
+      "install": null,
+      "newerMajor": {
+        "status": "available",
+        "module": "example.com/tagged/v2",
+        "package": "example.com/tagged/v2/cmd/tagged",
+        "version": "v2.1.0",
+        "error": ""
+      }
     },
     {
+      "pin": null,
       "name": "newgo",
       "path": "/home/test/go/bin/newgo",
       "package": "example.com/newgo",
@@ -151,7 +210,14 @@
       "action": "upgrade",
       "skipReason": "",
       "problems": [],
-      "install": null
+      "install": null,
+      "newerMajor": {
+        "status": "none",
+        "module": "",
+        "package": "",
+        "version": "",
+        "error": ""
+      }
     }
   ],
   "errors": [

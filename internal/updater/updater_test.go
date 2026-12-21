@@ -428,7 +428,7 @@ func TestGetExecutableBinariesPath(t *testing.T) {
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
 			goCLI := gocli.New(&goclitest.TestGoCmdRunner{Responses: c.responses})
-			got, err := getExecutableBinariesPath(&goCLI)
+			got, err := GetExecutableBinariesPath(&goCLI)
 			if c.wantErr != "" {
 				assert.EqualError(t, err, c.wantErr)
 				return
@@ -742,6 +742,14 @@ func (r *hookRunner) RunGoCommandStdout(args ...string) (string, error) {
 
 func (r *hookRunner) WithDir(dir string) gocli.GoCmdRunner {
 	return &hookRunner{inner: r.inner.WithDir(dir), after: r.after}
+}
+
+func (r *hookRunner) WithEnv(env ...string) gocli.GoCmdRunner {
+	return &hookRunner{inner: r.inner.WithEnv(env...), after: r.after}
+}
+
+func (r *hookRunner) WithTimeout(timeout time.Duration) gocli.GoCmdRunner {
+	return &hookRunner{inner: r.inner.WithTimeout(timeout), after: r.after}
 }
 
 type jsonReport struct {
@@ -1174,6 +1182,14 @@ func (r *overlapRunner) WithDir(dir string) gocli.GoCmdRunner {
 	return &overlapRunner{inner: r.inner.WithDir(dir), state: r.state}
 }
 
+func (r *overlapRunner) WithEnv(env ...string) gocli.GoCmdRunner {
+	return &overlapRunner{inner: r.inner.WithEnv(env...), state: r.state}
+}
+
+func (r *overlapRunner) WithTimeout(timeout time.Duration) gocli.GoCmdRunner {
+	return &overlapRunner{inner: r.inner.WithTimeout(timeout), state: r.state}
+}
+
 // Installs of binaries that go install writes to the same file (a renamed
 // copy of a binary, a build with other tags, or a package whose name differs
 // only in case, which is the same file on Windows and macOS) must not run
@@ -1236,7 +1252,7 @@ func TestExecutableName(t *testing.T) {
 		"command-line-arguments":          "command-line-arguments",
 	}
 	for pathURL, want := range cases {
-		assert.Equal(t, want, executableName(pathURL), pathURL)
+		assert.Equal(t, want, gobinaries.ExecutableName(pathURL), pathURL)
 	}
 }
 
@@ -1312,4 +1328,11 @@ func TestCheckHostPlatform(t *testing.T) {
 			assert.NoError(t, err)
 		})
 	}
+}
+
+func TestResolveBinaryNamesDeduplicatesLiteralNames(t *testing.T) {
+	lister := &gobinariestest.TestSuccessDirectoryLister{Entries: []string{"hello"}}
+	names, err := resolveBinaryNames([]string{"./hello", "hello", "hello"}, lister, gobinariestest.GOBIN)
+	require.NoError(t, err)
+	assert.Equal(t, []string{"./hello", "hello"}, names)
 }

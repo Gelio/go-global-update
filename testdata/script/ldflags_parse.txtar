@@ -5,5 +5,5 @@ exec go install '-ldflags=-X ''main.v=a mod b''' example.com/hello@v1.0.0
 exec go version -m $GOBIN/hello$exe
 stdout 'build\s+-ldflags=.*mod b'
 exec go-global-update --dry-run -o wide
-stdout '^hello(\.exe)?\s+example.com/hello\s+v1.0.0\s+can upgrade to v1.1.0'
+stdout '^hello(\.exe)?\s+example.com/hello\s+v1.0.0\s+v2.0.0\s+can upgrade to v1.1.0'
 ! stdout 'could not'

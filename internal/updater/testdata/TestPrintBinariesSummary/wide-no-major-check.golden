@@ -1,0 +1,7 @@
+Binary            Module                        Current version      Status
+gofumpt           mvdan.cc/gofumpt              v0.3.0               up-to-date
+shfmt             mvdan.cc/sh/v3                v3.4.2               can upgrade to v3.4.3
+gopls             golang.org/x/tools/gopls      v0.17.0              newer than latest v0.16.2
+built-binary      -                             (devel)              cannot upgrade
+Skipping notes.txt: not a Go binary
+could not introspect binary broken: boom

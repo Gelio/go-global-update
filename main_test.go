@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	"log/slog"
 	"os"
@@ -9,8 +10,10 @@ import (
 	"regexp"
 	"runtime"
 	"runtime/debug"
+	"strconv"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/Gelio/go-global-update/internal/gocli"
 	"github.com/Gelio/go-global-update/internal/goclitest"
@@ -237,6 +240,134 @@ func TestClosedPipeDoesNotKillTheProcess(t *testing.T) {
 			if c.stderr {
 				assert.Equal(t, 1, cmd.ProcessState.ExitCode())
 			}
+		})
+	}
+}
+
+func TestInterruptExitsWith130(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("cannot send an interrupt to a process on Windows")
+	}
+	bin, err := exec.LookPath("go-global-update")
+	require.NoError(t, err)
+
+	// A go command that hangs, so the run is busy when it is interrupted.
+	fakeGo := t.TempDir()
+	require.NoError(t, os.WriteFile(filepath.Join(fakeGo, "go"), []byte("#!/bin/sh\nexec sleep 30\n"), 0o755))
+
+	cmd := exec.Command(bin, "--dry-run")
+	cmd.Env = append(os.Environ(), "PATH="+fakeGo+string(os.PathListSeparator)+os.Getenv("PATH"))
+	var stderr bytes.Buffer
+	cmd.Stderr = &stderr
+	require.NoError(t, cmd.Start())
+	time.Sleep(500 * time.Millisecond)
+	require.NoError(t, cmd.Process.Signal(os.Interrupt))
+
+	start := time.Now()
+	_ = cmd.Wait()
+
+	assert.Equal(t, 130, cmd.ProcessState.ExitCode(), stderr.String())
+	assert.Contains(t, stderr.String(), "interrupted")
+	// The hanging go command was stopped, not waited for.
+	assert.Less(t, time.Since(start), 10*time.Second)
+}
+
+func TestFailedGoCommandExitsWith1(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("the fake go command is a shell script")
+	}
+	bin, err := exec.LookPath("go-global-update")
+	require.NoError(t, err)
+
+	// A go command that fails with exit status 7.
+	fakeGo := t.TempDir()
+	require.NoError(t, os.WriteFile(filepath.Join(fakeGo, "go"), []byte("#!/bin/sh\nexit 7\n"), 0o755))
+
+	cmd := exec.Command(bin, "--dry-run")
+	cmd.Env = append(os.Environ(), "PATH="+fakeGo+string(os.PathListSeparator)+os.Getenv("PATH"))
+	var stderr bytes.Buffer
+	cmd.Stderr = &stderr
+	_ = cmd.Run()
+
+	// main reports the error, not urfave/cli with go's exit status.
+	assert.Equal(t, 1, cmd.ProcessState.ExitCode(), stderr.String())
+	assert.Contains(t, stderr.String(), "could not run command")
+}
+
+func TestSecondInterruptKillsProcess(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("cannot send an interrupt to a process on Windows")
+	}
+	bin, err := exec.LookPath("go-global-update")
+	require.NoError(t, err)
+	fakeGo := t.TempDir()
+	ready := filepath.Join(fakeGo, "ready")
+	require.NoError(t, os.WriteFile(filepath.Join(fakeGo, "go"), []byte("#!/bin/sh\ntrap '' INT\necho $$ > \"$READY\"\nexec sleep 30\n"), 0o755))
+	cmd := exec.Command(bin, "--dry-run")
+	cmd.Env = append(os.Environ(), "PATH="+fakeGo+string(os.PathListSeparator)+os.Getenv("PATH"), "READY="+ready)
+	require.NoError(t, cmd.Start())
+	defer func() { _ = cmd.Process.Kill() }()
+	require.Eventually(t, func() bool { data, err := os.ReadFile(ready); return err == nil && len(data) > 0 }, 5*time.Second, 10*time.Millisecond)
+	data, err := os.ReadFile(ready)
+	require.NoError(t, err)
+	pid, err := strconv.Atoi(strings.TrimSpace(string(data)))
+	require.NoError(t, err)
+	child, err := os.FindProcess(pid)
+	require.NoError(t, err)
+	defer func() { _ = child.Kill() }()
+	require.NoError(t, cmd.Process.Signal(os.Interrupt))
+	time.Sleep(200 * time.Millisecond)
+	require.NoError(t, cmd.Process.Signal(os.Interrupt))
+	done := make(chan error, 1)
+	go func() { done <- cmd.Wait() }()
+	select {
+	case err := <-done:
+		require.Error(t, err)
+		assert.Equal(t, -1, cmd.ProcessState.ExitCode())
+	case <-time.After(2 * time.Second):
+		t.Fatal("second interrupt did not terminate the process promptly")
+	}
+}
+
+func TestPinRejectsUnexpectedVersion(t *testing.T) {
+	dir := t.TempDir()
+	name := "hello"
+	if runtime.GOOS == "windows" {
+		name += ".exe"
+	}
+	require.NoError(t, os.WriteFile(filepath.Join(dir, name), nil, 0o600))
+	path := filepath.Join(dir, "config.json")
+	runner := &goclitest.TestGoCmdRunner{Responses: []goclitest.MockResponse{
+		{Args: []string{"env", "GOBIN"}, Output: dir},
+		goclitest.GetModuleInfoMockResponse(dir, name, "hello: go1.25\n path example.com/hello\n mod example.com/hello v1.0.0"),
+		{Args: []string{"list", "-m", "-f", "{{.Version}}", "example.com/hello@v1"}, Output: "v2.0.0"},
+	}}
+	app := newApp(func(*slog.Logger) gocli.GoCmdRunner { return runner })
+	err := runApp(context.Background(), app, []string{"go-global-update", "--config", path, "pin", "./hello@v1"})
+	require.ErrorContains(t, err, "invalid pin v1")
+	_, err = os.Stat(path)
+	require.ErrorIs(t, err, os.ErrNotExist)
+}
+
+func TestPinCommandUsage(t *testing.T) {
+	for _, tc := range []struct {
+		args    []string
+		message string
+	}{
+		{[]string{"--dry-run", "pin", "hello@v1"}, "--dry-run cannot be used with the pin command"},
+		{[]string{"unpin", "--force", "hello"}, "--force cannot be used with the unpin command"},
+		{[]string{"--ignore-pins", "pins"}, "--ignore-pins cannot be used with the pins command"},
+		{[]string{"pins", "-o", "json"}, "--output cannot be used with the pins command"},
+		{[]string{"--jobs", "2", "pins"}, "--jobs cannot be used with the pins command"},
+		{[]string{"--no-major-check", "pins"}, "--no-major-check cannot be used with the pins command"},
+		{[]string{"-v", "pins"}, "--verbose cannot be used with the pins command"},
+		{[]string{"pin", "hello@v1", "--help", "--unknown"}, "pin takes one"},
+		{[]string{"pin", "hello@v1", "--note", "x"}, "pin takes one"},
+		{[]string{"pin", "--help", " --unknown"}, "flag provided but not defined"},
+	} {
+		t.Run(strings.Join(tc.args, " "), func(t *testing.T) {
+			err := runApp(context.Background(), newApp(nil), append([]string{"go-global-update"}, tc.args...))
+			require.ErrorContains(t, err, "incorrect usage: "+tc.message)
 		})
 	}
 }

@@ -5,18 +5,21 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
-	"path"
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync"
+	"time"
 
 	"github.com/Gelio/go-global-update/internal/colors"
+	"github.com/Gelio/go-global-update/internal/config"
 	"github.com/Gelio/go-global-update/internal/gobinaries"
 	"github.com/Gelio/go-global-update/internal/gocli"
 	"github.com/fatih/color"
 )
 
 type Options struct {
+	Pins map[string]config.Pin
 	// Verbose prints the output of successful installs too.
 	Verbose bool
 	DryRun  bool
@@ -30,6 +33,9 @@ type Options struct {
 	// Jobs is the maximum number of go commands (version checks and installs)
 	// running in parallel. Must be at least 1.
 	Jobs int
+	// NoMajorCheck turns off the check for newer major versions, which runs
+	// only for the formats that show it.
+	NoMajorCheck bool
 }
 
 // plannedInstall is a binary to install. reportIndex is its index in
@@ -71,11 +77,11 @@ func UpdateBinaries(
 		installLog = errOut
 	}
 
-	// NOTE: go env runs twice here, once for GOBIN and once for the host
-	// platform check, both before the limiter exists and in the caller's
-	// working directory.
+	// NOTE: go env runs here before the limiter exists and in the caller's
+	// working directory (for GOBIN, the host platform check, and optionally
+	// newer-major settings).
 	envCLI := gocli.New(cmdRunner)
-	gobin, err := getExecutableBinariesPath(&envCLI)
+	gobin, err := GetExecutableBinariesPath(&envCLI)
 	if err != nil {
 		return fmt.Errorf("could not determine GOBIN path: %w", err)
 	}
@@ -86,21 +92,35 @@ func UpdateBinaries(
 		return err
 	}
 
+	checkMajor := !options.NoMajorCheck && options.Output.showsNewerMajor()
+	var majorEnv map[string]string
+	if checkMajor {
+		majorEnv = newerMajorEnv(logger, &envCLI)
+	}
+
 	// One limiter bounds every go command that runs from now on.
 	runner := gocli.NewLimitedCmdRunner(cmdRunner.WithDir(gobin), options.Jobs)
 	gobinCLI := gocli.New(runner)
 
 	introspecter := gobinaries.NewIntrospecter(runner, gobin, logger)
+	introspecter.Pins = options.Pins
 	binaryNames, err := resolveBinaryNames(options.BinariesToUpdate, lister, gobin)
 	if err != nil {
 		return err
 	}
 
 	introspectionResults := gobinaries.IntrospectBinaries(&introspecter, binaryNames)
+	if checkMajor && majorEnv != nil {
+		probeRunner := runner.WithTimeout(newerMajorTimeout)
+		if proxy := proxyWithoutDirect(majorEnv["GOPROXY"]); proxy != majorEnv["GOPROXY"] {
+			probeRunner = probeRunner.WithEnv("GOPROXY=" + proxy)
+		}
+		findNewerMajors(logger, probeRunner, introspectionResults, majorEnv)
+	}
 	// Non-Go files found in GOBIN (for example scripts) are skipped, but a
 	// binary named on the command line must be inspectable.
 	skipNotGo := len(options.BinariesToUpdate) == 0
-	err = newSummaryPrinter(options.Output, out, errOut, colorsFactory).print(introspectionResults, skipNotGo)
+	err = newSummaryPrinter(options.Output, out, errOut, colorsFactory, checkMajor).print(introspectionResults, skipNotGo)
 	if err != nil {
 		return err
 	}
@@ -120,6 +140,76 @@ func UpdateBinaries(
 	renderErr := options.Output.renderReport(out, report)
 
 	return errors.Join(inspectErr, installErr, renderErr)
+}
+
+// newerMajorTimeout bounds each newer major lookup, so that a slow one (such
+// as a repository fetch) does not hold back the installs for long.
+const newerMajorTimeout = 10 * time.Second
+
+// newerMajorEnv reads the effective settings for probes, including Go's
+// defaults for GONOPROXY and GONOSUMDB. Skip probes if privacy is unknown.
+func newerMajorEnv(logger *slog.Logger, cli *gocli.GoCLI) map[string]string {
+	env, err := cli.GetEnvVars("GOPROXY", "GOPRIVATE", "GONOPROXY", "GONOSUMDB")
+	if err != nil {
+		logger.Debug("could not get Go environment for the newer major checks",
+			"error", gocli.RedactURLs(err.Error()))
+		return nil
+	}
+	return env
+}
+
+// proxyWithoutDirect returns the proxies of a GOPROXY list before its first
+// direct or off entry, which go never reads past, the way cmd/go parses the
+// list: entries separated by "," (fall back after a 404 or 410) or "|" (fall
+// back after any error), blank ones ignored. Each proxy keeps the separator
+// after it. A list with no proxy before direct or off is returned as is: the
+// probes then do what go does with it.
+func proxyWithoutDirect(goproxy string) string {
+	var out strings.Builder
+	rest := goproxy
+	for rest != "" {
+		entry, sep := rest, ""
+		if i := strings.IndexAny(rest, ",|"); i >= 0 {
+			entry, sep, rest = rest[:i], rest[i:i+1], rest[i+1:]
+		} else {
+			rest = ""
+		}
+		entry = strings.TrimSpace(entry)
+		if entry == "" {
+			continue
+		}
+		if entry == "direct" || entry == "off" {
+			break
+		}
+		out.WriteString(entry)
+		out.WriteString(sep)
+	}
+	list := strings.TrimRight(out.String(), ",|")
+	if list == "" {
+		return goproxy
+	}
+
+	return list
+}
+
+// findNewerMajors checks every inspected binary for a newer major version,
+// in parallel, through runner.
+func findNewerMajors(logger *slog.Logger, runner gocli.GoCmdRunner, results []gobinaries.IntrospectionResult, env map[string]string) {
+	var wg sync.WaitGroup
+	for i := range results {
+		if results[i].Error != nil {
+			continue
+		}
+		wg.Go(func() {
+			binary := &results[i].Binary
+			binary.NewerMajor = gobinaries.FindNewerMajor(runner, *binary, env)
+			if binary.NewerMajor != nil && binary.NewerMajor.Err != nil {
+				logger.Debug("could not check for a newer major version", "name", binary.Name,
+					"error", binary.NewerMajor.Err)
+			}
+		})
+	}
+	wg.Wait()
 }
 
 func isSkippedNotGo(result gobinaries.IntrospectionResult, skipNotGo bool) bool {
@@ -232,6 +322,9 @@ func updateBinaries(
 					binary.Version, binary.LatestVersion)
 				fmt.Fprintf(out, "    Reinstalling it would downgrade it.\n\n")
 
+			case SkipPinnedDestination:
+				fmt.Fprintf(out, "Skipping %s: go install would overwrite %s, and one of them is pinned\n", binaryNameFormatter(binary.Name), gobinaries.ExecutableName(binary.PathURL))
+
 			case SkipUnknownLatestVersion:
 				fmt.Fprintf(out, "Skipping reinstalling %s\n", binaryNameFormatter(binary.Name))
 				fmt.Fprintf(out, "    The latest version of %s is unknown.\n\n", binary.Name)
@@ -253,7 +346,7 @@ func updateBinaries(
 	var groups [][]int
 	groupOf := map[string]int{}
 	for i, p := range binariesToUpdate {
-		name := strings.ToLower(executableName(p.binary.PathURL))
+		name := strings.ToLower(gobinaries.ExecutableName(p.binary.PathURL))
 		g, ok := groupOf[name]
 		if !ok {
 			g = len(groups)
@@ -281,6 +374,8 @@ func updateBinaries(
 			for group := range queue {
 				for _, i := range group {
 					p := binariesToUpdate[i]
+					// NOTE: a pinned binary too is installed at the exact version
+					// its pin resolved to, not at the pin's query.
 					output, err := goCLI.UpgradePackage(p.binary.PathURL, p.targetVersion, p.binary.BuildTags)
 					done[i] <- installResult{output, err}
 				}
@@ -339,33 +434,8 @@ func updateBinaries(
 	return nil
 }
 
-// executableName returns the file name go install gives the binary of
-// pathURL: its last element, or the one before a major version suffix such as
-// /v2 (like cmd/go's DefaultExecName).
-func executableName(pathURL string) string {
-	dir, name := path.Split(pathURL)
-	if dir != "" && isMajorVersionSuffix(name) {
-		_, name = path.Split(path.Clean(dir))
-	}
-
-	return name
-}
-
-// isMajorVersionSuffix reports whether elem is vN with N >= 2.
-func isMajorVersionSuffix(elem string) bool {
-	if len(elem) < 2 || elem[0] != 'v' || elem[1] == '0' || elem == "v1" {
-		return false
-	}
-	for _, c := range elem[1:] {
-		if c < '0' || c > '9' {
-			return false
-		}
-	}
-
-	return true
-}
-
-func getExecutableBinariesPath(cli *gocli.GoCLI) (string, error) {
+// GetExecutableBinariesPath resolves the directory where go install writes binaries.
+func GetExecutableBinariesPath(cli *gocli.GoCLI) (string, error) {
 	gobin, err := getEnvVar(cli, "GOBIN")
 	if err != nil {
 		return "", err

@@ -1,0 +1,11 @@
+-- go.mod --
+module example.com/lint/v3
+
+go 1.22
+
+// Retracts itself: a retracted major does not count.
+retract v3.0.0
+-- cmd/lint/main.go --
+package main
+
+func main() {}

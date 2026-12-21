@@ -1,0 +1,215 @@
+// Package config stores the user's version pins.
+package config
+
+import (
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"os"
+	"path/filepath"
+	"runtime"
+	"strings"
+
+	"golang.org/x/mod/module"
+	"golang.org/x/mod/semver"
+)
+
+type Pin struct {
+	Module  string `json:"module"`
+	Version string `json:"version"`
+	Note    string `json:"note,omitempty"`
+}
+
+type Config struct {
+	Version int            `json:"version"`
+	Pins    map[string]Pin `json:"pins"`
+}
+
+func Path(override string) (string, error) {
+	if override != "" {
+		return override, nil
+	}
+	if path := os.Getenv("GO_GLOBAL_UPDATE_CONFIG"); path != "" {
+		return path, nil
+	}
+	dir, err := os.UserConfigDir()
+	if err != nil {
+		return "", err
+	}
+	return filepath.Join(dir, "go-global-update", "config.json"), nil
+}
+
+// BinaryName is the key used in the configuration.
+func BinaryName(name string) string {
+	return binaryName(name, runtime.GOOS)
+}
+
+func binaryName(name, goos string) string {
+	name = filepath.Base(name)
+	if goos == "windows" && strings.EqualFold(filepath.Ext(name), ".exe") {
+		name = name[:len(name)-4]
+	}
+	return name
+}
+
+// EqualNames compares binary names using the platform's pin matching rules.
+func EqualNames(a, b string) bool {
+	return equalNames(a, b, runtime.GOOS)
+}
+
+func equalNames(a, b, goos string) bool {
+	a, b = binaryName(a, goos), binaryName(b, goos)
+	if goos == "windows" {
+		return strings.EqualFold(a, b)
+	}
+	return a == b
+}
+
+// FindPin returns the stored key and pin for a binary name.
+func FindPin(pins map[string]Pin, name string) (string, Pin, bool) {
+	for key, pin := range pins {
+		if EqualNames(key, name) {
+			return key, pin, true
+		}
+	}
+	return "", Pin{}, false
+}
+
+// ValidQuery accepts canonical semantic versions and major or minor prefixes.
+func ValidQuery(query string) bool {
+	return semver.IsValid(query) && semver.Build(query) == "" &&
+		(semver.Canonical(query) == query || strings.Count(query, ".") < 2)
+}
+
+// MatchesQuery reports whether Go resolved a pin to an allowed version.
+func MatchesQuery(query, version string) bool {
+	if !ValidQuery(query) || !semver.IsValid(version) {
+		return false
+	}
+	if semver.Canonical(query) == query {
+		// Go adds +incompatible to v2+ versions of modules without go.mod.
+		return query == strings.TrimSuffix(version, "+incompatible")
+	}
+	return module.CanonicalVersion(version) == version &&
+		!module.IsPseudoVersion(version) &&
+		strings.HasPrefix(version, query+".")
+}
+
+func Load(path string) (Config, error) {
+	cfg, err := load(path)
+	if err != nil {
+		return Config{}, fmt.Errorf("could not load config %s: %w", path, err)
+	}
+	return cfg, nil
+}
+
+func load(path string) (Config, error) {
+	cfg := Config{Version: 1, Pins: map[string]Pin{}}
+	f, err := os.Open(path)
+	if errors.Is(err, os.ErrNotExist) {
+		return cfg, nil
+	}
+	if err != nil {
+		return Config{}, err
+	}
+	defer f.Close()
+	cfg.Version = 0
+	decoder := json.NewDecoder(f)
+	decoder.DisallowUnknownFields()
+	if err := decoder.Decode(&cfg); err != nil {
+		return Config{}, err
+	}
+	if err := decoder.Decode(new(any)); err != io.EOF {
+		return Config{}, errors.New("unexpected data after config object")
+	}
+	if cfg.Version != 1 {
+		return Config{}, fmt.Errorf("unsupported config version %d", cfg.Version)
+	}
+	if cfg.Pins == nil {
+		cfg.Pins = map[string]Pin{}
+	}
+	seen := map[string]Pin{}
+	for name, pin := range cfg.Pins {
+		if key, _, ok := FindPin(seen, name); ok {
+			return Config{}, fmt.Errorf("colliding pin keys %q and %q", key, name)
+		}
+		seen[name] = pin
+		if pin.Module == "" || !ValidQuery(pin.Version) {
+			return Config{}, fmt.Errorf("invalid pin for %q", name)
+		}
+	}
+	return cfg, nil
+}
+
+func (cfg Config) Save(path string) error {
+	if err := cfg.save(path); err != nil {
+		return fmt.Errorf("could not save config %s: %w", path, err)
+	}
+	return nil
+}
+
+// savePath follows existing symlinks and rejects dangling ones.
+func savePath(path string) (string, error) {
+	resolved, err := filepath.EvalSymlinks(path)
+	if err == nil {
+		return resolved, nil
+	}
+	if !errors.Is(err, os.ErrNotExist) {
+		return "", err
+	}
+	// A missing file or directory can be created, but an existing symlink
+	// with a missing target cannot be safely resolved.
+	for candidate := path; ; candidate = filepath.Dir(candidate) {
+		_, err := os.Lstat(candidate)
+		if err == nil {
+			if _, err := filepath.EvalSymlinks(candidate); err != nil {
+				if errors.Is(err, os.ErrNotExist) {
+					return "", errors.New("config path is a symlink to a missing file")
+				}
+				return "", err
+			}
+			return path, nil
+		}
+		if !errors.Is(err, os.ErrNotExist) {
+			return "", err
+		}
+	}
+}
+
+func (cfg Config) save(path string) error {
+	path, err := savePath(path)
+	if err != nil {
+		return err
+	}
+	mode := os.FileMode(0o600)
+	info, err := os.Stat(path)
+	if err == nil {
+		mode = info.Mode().Perm()
+	} else if !errors.Is(err, os.ErrNotExist) {
+		return err
+	}
+	dir := filepath.Dir(path)
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		return err
+	}
+	f, err := os.CreateTemp(dir, ".config-*.json")
+	if err != nil {
+		return err
+	}
+	defer os.Remove(f.Name())
+	if err := f.Chmod(mode); err != nil {
+		f.Close()
+		return err
+	}
+	encoder := json.NewEncoder(f)
+	encoder.SetIndent("", "  ")
+	err = encoder.Encode(cfg)
+	if closeErr := f.Close(); err == nil {
+		err = closeErr
+	}
+	if err != nil {
+		return err
+	}
+	return os.Rename(f.Name(), path)
+}

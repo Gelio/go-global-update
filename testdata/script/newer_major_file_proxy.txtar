@@ -1,0 +1,19 @@
+# A file:// module proxy reports a missing module as a missing file, which
+# counts as no newer major. (On Windows, $WORK is no file URL path.)
+[windows] skip 'needs a file:// URL of $WORK'
+exec go install example.com/hello@v1.0.0
+env GOPROXY=file://$WORK/fileproxy
+exec go-global-update -n -o json --debug
+jsonget stdout binaries.0.latestVersion v1.0.0
+jsonget stdout binaries.0.newerMajor.status none
+jsonget stdout binaries.0.newerMajor.error ''
+stderr 'example.com/hello/v2/@v/list: no such file or directory'
+
+-- fileproxy/example.com/hello/@v/list --
+v1.0.0
+-- fileproxy/example.com/hello/@v/v1.0.0.info --
+{"Version":"v1.0.0"}
+-- fileproxy/example.com/hello/@v/v1.0.0.mod --
+module example.com/hello
+
+go 1.22
