@@ -1,0 +1,89 @@
+# -o wide and -o json show the latest newer major version of each module:
+# example.com/lint/v2 for example.com/lint, whose v3 is retracted, and
+# example.com/hello/v2 for example.com/hello. example.com/tool/v3 has no v4.
+exec go install example.com/lint/cmd/lint@v1.0.0
+exec go install example.com/hello@v1.1.0
+exec go install example.com/tool/v3/cmd/tool@v3.1.0
+exec go-global-update -n -o wide
+! stderr .
+stdout '^Binary\s+Module\s+Current version\s+Newer major\s+Status$'
+stdout '^hello(\.exe)?\s+example.com/hello\s+v1.1.0\s+v2.0.0\s+up-to-date$'
+stdout '^lint(\.exe)?\s+example.com/lint\s+v1.0.0\s+v2.1.0\s+up-to-date$'
+stdout '^tool(\.exe)?\s+example.com/tool/v3\s+v3.1.0\s+-\s+up-to-date$'
+
+exec go-global-update -n -o json
+! stderr .
+jsonget stdout binaries.0.name hello$exe
+jsonget stdout binaries.0.newerMajor.status available
+jsonget stdout binaries.0.newerMajor.module example.com/hello/v2
+jsonget stdout binaries.0.newerMajor.package example.com/hello/v2
+jsonget stdout binaries.0.newerMajor.version v2.0.0
+jsonget stdout binaries.0.newerMajor.error ''
+jsonget stdout binaries.1.name lint$exe
+jsonget stdout binaries.1.newerMajor.module example.com/lint/v2
+jsonget stdout binaries.1.newerMajor.package example.com/lint/v2/cmd/lint
+jsonget stdout binaries.1.newerMajor.version v2.1.0
+jsonget stdout binaries.2.newerMajor.status none
+jsonget stdout binaries.2.newerMajor.version ''
+# It is a report only: nothing moves to the newer major.
+jsonget stdout binaries.1.action none
+
+# go-template sees the same field.
+exec go-global-update -n -o 'go-template={{range .binaries}}{{.name}}={{.newerMajor.version}}{{"\n"}}{{end}}'
+stdout '^lint(\.exe)?=v2.1.0$'
+
+# The default table neither shows nor checks it.
+exec go-global-update -n --debug
+! stdout 'Newer major'
+stdout '^lint(\.exe)?\s+v1.0.0\s+up-to-date$'
+! stderr '/v2@latest'
+
+# --no-major-check turns it off: the wide table has no column, and the JSON
+# field is null.
+exec go-global-update -n -o wide --no-major-check --debug
+stdout '^Binary\s+Module\s+Current version\s+Status$'
+stdout '^lint(\.exe)?\s+example.com/lint\s+v1.0.0\s+up-to-date$'
+! stderr '/v2@latest'
+exec go-global-update -n --no-major-check -o json
+jsonget stdout binaries.1.newerMajor null
+# It is a known flag before the binary names, also in a group of flags.
+exec go-global-update --no-major-check -no json lint$exe
+jsonget stdout binaries.0.newerMajor null
+! exec go-global-update -n --no-major-check=nope
+stderr 'invalid value "nope"'
+
+# A real run checks too, and upgrades within the installed major only.
+exec go install example.com/lint/v2/cmd/lint@v2.0.0
+exec go-global-update -o json lint$exe
+jsonget stdout binaries.0.version v2.0.0
+jsonget stdout binaries.0.newerMajor.status none
+jsonget stdout binaries.0.install.targetVersion v2.1.0
+jsonget stdout binaries.0.install.succeeded true
+
+# A missing newer major is a 404 from the module proxy. The probes run without
+# GOPROXY's direct entry, so they do not fetch example.com/hello/v3 from its
+# repository (here: an unreachable HTTPS proxy, which the local module proxy
+# bypasses).
+env GOPROXY=$GOPROXY,direct
+env HTTPS_PROXY=http://127.0.0.1:9
+env HTTP_PROXY=http://127.0.0.1:9
+exec go-global-update -n -o json hello$exe
+jsonget stdout binaries.0.newerMajor.status available
+jsonget stdout binaries.0.newerMajor.version v2.0.0
+jsonget stdout binaries.0.newerMajor.error ''
+
+# A failing probe is reported as unknown, and fails neither the run nor the
+# update: GOPRIVATE makes go fetch example.com/hello/v2 from its repository,
+# through the unreachable HTTPS proxy.
+env GOPRIVATE=example.com/hello/v2
+exec go install example.com/hello@v1.0.0
+exec go-global-update -o wide hello$exe
+stdout '^hello(\.exe)?\s+example.com/hello\s+v1.0.0\s+unknown\s+can upgrade to v1.1.0$'
+stdout 'Upgrading hello(\.exe)? to v1.1.0 ... ✅'
+exec go-global-update -n -o json hello$exe
+jsonget stdout binaries.0.version v1.1.0
+jsonget stdout binaries.0.newerMajor.status unknown
+jsonget stdout binaries.0.newerMajor.version ''
+! jsonget stdout binaries.0.newerMajor.error ''
+exec go-global-update -n -o json --debug hello$exe
+stderr 'could not check for a newer major version'

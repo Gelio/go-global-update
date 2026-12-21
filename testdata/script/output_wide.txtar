@@ -1,8 +1,8 @@
 # -o wide adds the module path, which can differ from the package path.
 exec go install example.com/moved/cmd/moved@v1.0.0
 exec go-global-update -n -o wide
-stdout '^Binary\s+Module\s+Current version\s+Status$'
-stdout '^moved(\.exe)?\s+example.com/moved\s+v1.0.0\s+can upgrade to v1.1.0$'
+stdout '^Binary\s+Module\s+Current version\s+Newer major\s+Status$'
+stdout '^moved(\.exe)?\s+example.com/moved\s+v1.0.0\s+-\s+can upgrade to v1.1.0$'
 ! stdout 'example.com/moved/cmd/moved'
 
 # --output=wide is the same.

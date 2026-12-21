@@ -720,6 +720,14 @@ func (r *hookRunner) WithDir(dir string) gocli.GoCmdRunner {
 	return &hookRunner{inner: r.inner.WithDir(dir), after: r.after}
 }
 
+func (r *hookRunner) WithEnv(env ...string) gocli.GoCmdRunner {
+	return &hookRunner{inner: r.inner.WithEnv(env...), after: r.after}
+}
+
+func (r *hookRunner) WithTimeout(timeout time.Duration) gocli.GoCmdRunner {
+	return &hookRunner{inner: r.inner.WithTimeout(timeout), after: r.after}
+}
+
 type jsonReport struct {
 	Binaries []struct {
 		Name    string
@@ -1141,6 +1149,14 @@ func (r *overlapRunner) RunGoCommandStdout(args ...string) (string, error) {
 
 func (r *overlapRunner) WithDir(dir string) gocli.GoCmdRunner {
 	return &overlapRunner{inner: r.inner.WithDir(dir), state: r.state}
+}
+
+func (r *overlapRunner) WithEnv(env ...string) gocli.GoCmdRunner {
+	return &overlapRunner{inner: r.inner.WithEnv(env...), state: r.state}
+}
+
+func (r *overlapRunner) WithTimeout(timeout time.Duration) gocli.GoCmdRunner {
+	return &overlapRunner{inner: r.inner.WithTimeout(timeout), state: r.state}
 }
 
 // Installs of binaries that go install writes to the same file (a renamed

@@ -1,6 +1,7 @@
 package gocli
 
 import (
+	"encoding/json"
 	"errors"
 	"strings"
 )
@@ -17,6 +18,24 @@ type GoCLI struct {
 
 func (cli *GoCLI) GetEnvVar(name string) (string, error) {
 	return cli.cmdRunner.RunGoCommand("env", name)
+}
+
+// GetEnvVars reads effective Go environment values, including defaults.
+func (cli *GoCLI) GetEnvVars(names ...string) (map[string]string, error) {
+	output, err := cli.cmdRunner.RunGoCommandStdout(append([]string{"env", "-json"}, names...)...)
+	if err != nil {
+		return nil, err
+	}
+	var values map[string]string
+	if err := json.Unmarshal([]byte(output), &values); err != nil {
+		return nil, err
+	}
+	for _, name := range names {
+		if _, ok := values[name]; !ok {
+			return nil, errors.New("missing go env value: " + name)
+		}
+	}
+	return values, nil
 }
 
 // UpgradePackage installs the package at the given version. Callers pass the

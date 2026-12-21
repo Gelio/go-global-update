@@ -1,12 +1,12 @@
 /home/test/go/bin dry-run=false
-gofumpt	mvdan.cc/gofumpt	up-to-date	reinstall succeeded=true
-gofumpt-old	mvdan.cc/gofumpt	can-upgrade	upgrade succeeded=true
-shfmt	mvdan.cc/sh/v3/cmd/shfmt	can-upgrade	upgrade succeeded=true
-gopls	golang.org/x/tools/gopls	ahead	skip (newer-than-latest)
-odd	example.com/odd	unknown	skip (unknown-latest-version)
+gofumpt	mvdan.cc/gofumpt	up-to-date	reinstall succeeded=true major=none
+gofumpt-old	mvdan.cc/gofumpt	can-upgrade	upgrade succeeded=true major=none
+shfmt	mvdan.cc/sh/v3/cmd/shfmt	can-upgrade	upgrade succeeded=true major=available:v4.0.0
+gopls	golang.org/x/tools/gopls	ahead	skip (newer-than-latest) major=none
+odd	example.com/odd	unknown	skip (unknown-latest-version) major=unknown
 built	command-line-arguments	unknown	skip (built-from-source) E001
-vcs	example.com/vcs	can-upgrade	skip (built-from-source) E001
-tagged	example.com/tagged/cmd/tagged	can-upgrade	upgrade succeeded=false E002
-newgo	example.com/newgo	can-upgrade	upgrade succeeded=false E005
+vcs	example.com/vcs	can-upgrade	skip (built-from-source) E001 major=none
+tagged	example.com/tagged/cmd/tagged	can-upgrade	upgrade succeeded=false E002 major=available:v2.1.0
+newgo	example.com/newgo	can-upgrade	upgrade succeeded=false E005 major=none
 error: broken
 skipped: notes.txt (not-go-binary)

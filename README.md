@@ -33,6 +33,7 @@ Upgrading shfmt to v3.15.0 ... ✅
 - [Quick start](#quick-start)
 - [Usage](#usage)
 - [Output formats](#output-formats)
+- [Newer major versions](#newer-major-versions)
 - [JSON report](#json-report)
 - [Go templates](#go-templates)
 - [Troubleshooting](#troubleshooting)
@@ -58,6 +59,9 @@ Upgrading shfmt to v3.15.0 ... ✅
 - Shows each binary's module path (`-o wide`), or prints a JSON report, the
   binary names or a Go template for scripts (see
   [Output formats](#output-formats))
+- Reports newer major versions, such as `golangci-lint/v2` for a `golangci-lint`
+  v1 binary, in `-o wide` and `-o json` (see
+  [Newer major versions](#newer-major-versions)). It never installs them
 - Updates itself along with the other binaries
 
 > [!WARNING]
@@ -111,7 +115,7 @@ go-global-update
 # Show available versions without installing them
 go-global-update --dry-run
 
-# Also show each binary's module path
+# Also show each binary's module path and newer major versions
 go-global-update --dry-run -o wide
 
 # Print only the binary names, one per line
@@ -144,6 +148,7 @@ Options (from `go-global-update --help`):
 --force, -f                 Force reinstall all binaries, even if they do not need to be updated (default: false)
 --jobs N, -j N              Run at most N go commands (version checks and installs) in parallel (default: 8)
 --output FORMAT, -o FORMAT  Output FORMAT: table, wide, json, name or go-template=TEMPLATE (default: "table")
+--no-major-check            Do not look up newer major versions of the modules, which -o wide, json and go-template show (default: false)
 --help, -h                  show help
 --version, -V               print the version (default: false)
 ```
@@ -161,13 +166,13 @@ Colors are used only on a terminal. A non-empty `NO_COLOR` turns them off;
 
 `-o`/`--output` selects the format of the output:
 
-| Format                 | Output                                                           |
-| ---------------------- | ---------------------------------------------------------------- |
-| `table` (default)      | The table of binaries, versions and statuses                     |
-| `wide`                 | The table with a Module column (`-` when a binary has no module) |
-| `json`                 | A JSON report of every binary, printed after the run             |
-| `name`                 | The name of every binary in the table, one per line              |
-| `go-template=TEMPLATE` | The JSON report rendered with a Go `text/template`               |
+| Format                 | Output                                                                                                                                        |
+| ---------------------- | --------------------------------------------------------------------------------------------------------------------------------------------- |
+| `table` (default)      | The table of binaries, versions and statuses                                                                                                  |
+| `wide`                 | The table with a Module column (`-` when a binary has no module) and a Newer major column (see [Newer major versions](#newer-major-versions)) |
+| `json`                 | A JSON report of every binary, printed after the run                                                                                          |
+| `name`                 | The name of every binary in the table, one per line                                                                                           |
+| `go-template=TEMPLATE` | The JSON report rendered with a Go `text/template`                                                                                            |
 
 `table` and `wide` print everything to stdout: the table, then notes about
 skipped binaries and inspection errors, then the install log. With `json`,
@@ -200,6 +205,9 @@ go-global-update -n -o wide | grep -v github.com/myusername
 # List the binaries that would be upgraded
 go-global-update -n -o json | jq -r '.binaries[] | select(.action == "upgrade") | .name'
 
+# List the binaries with a newer major version
+go-global-update -n -o json | jq -r '.binaries[] | select(.newerMajor.status == "available") | "\(.name) \(.newerMajor.version)"'
+
 # Show the binary names
 go-global-update -n -o name
 
@@ -209,6 +217,54 @@ go-global-update -o 'go-template={{range .binaries}}{{.name}}: {{.action}}{{with
 
 `-o name` is meant for reading; names are not quoted. In scripts, read the names
 from `-o json` instead, for example with `jq -r '.binaries[].name'`.
+
+## Newer major versions
+
+A new major version of a Go module has its own module path, such as
+`github.com/golangci/golangci-lint/v2`, so the latest version of
+`github.com/golangci/golangci-lint` stays at v1, and `go-global-update` keeps a
+binary on its major version. `-o wide`, `-o json` and `-o go-template` also look
+up the newer major versions, and report the latest one:
+
+```text
+Binary             Module                                 Current version      Newer major      Status
+golangci-lint      github.com/golangci/golangci-lint      v1.64.8              v2.16.0          up-to-date
+gopls              golang.org/x/tools/gopls               v0.20.0              -                up-to-date
+```
+
+They are only reported: to move to a newer major, install it yourself, such as
+`go install github.com/golangci/golangci-lint/v2/cmd/golangci-lint@latest`.
+
+- For a module at major version N (v0 and v1 count as 1), `go-global-update`
+  looks up `<module>/v{N+1}@latest`, then the next major as long as one is found
+  (at most 10). The first major without a release ends the search, so a module
+  that skipped a major is not followed past the gap.
+- A major counts when `@latest` resolves to a release of it: prereleases,
+  pseudo-versions and retracted versions do not count.
+- The package path in the newer major is a guess: the same path inside the new
+  module, such as `.../v2/cmd/golangci-lint`. It is not checked, since that
+  needs the module's source; the command may have moved.
+- `gopkg.in` modules (`gopkg.in/yaml.v3`), binaries without a module and
+  binaries built with `go build` from files are not checked.
+- The lookups are `go list -m` commands that count towards `--jobs`, and each
+  one is stopped after 10 seconds. They use only the proxies in `GOPROXY` before
+  its first `direct` or `off` entry (`https://proxy.golang.org` for the default
+  `https://proxy.golang.org,direct`): a module that does not exist is a 404 from
+  the module proxy, after which `go` would otherwise download its repository. So
+  `none` means that those proxies have no newer major. A `GOPROXY` that starts
+  with `direct` (or is `direct`) is used as is, so set `GOPROXY=direct` to look
+  up every module directly, which is slower. Modules that `GONOPROXY` matches
+  (by default the `GOPRIVATE` patterns) are always looked up directly. Probes
+  inherit the installed module's matching privacy patterns from `GOPRIVATE`,
+  `GONOPROXY` and `GONOSUMDB`. If Go's environment cannot be read, major checks
+  are skipped.
+- A failed lookup (other than a missing module) shows `unknown` and is in the
+  JSON report's `error`. It does not change the update or the exit status. When
+  a newer major was found but the next one could not be looked up, `-o wide`
+  shows the version with a `?`, such as `v2.1.0?`, and `error` says why.
+- The table and `-o name` do not show newer majors, so they do not look them up.
+  `--no-major-check` turns the lookups off for the other formats too: `-o wide`
+  then has no Newer major column, and `newerMajor` is `null`.
 
 ## JSON report
 
@@ -240,6 +296,7 @@ it was inspected, before any install.
 | `skipReason`      | string         | `""` unless `action` is `skip`: `built-from-source`, `newer-than-latest` (`--force` would downgrade it) or `unknown-latest-version` (`--force` cannot reinstall it)             |
 | `problems`        | object[]       | Known problems, `{code, url, hint}` (`hint` may be `""`): E001 for a binary skipped as built from source, and E002 to E005 found in the output of a failed install              |
 | `install`         | object or null | The `go install` that ran: `null` with `--dry-run`, and when `action` is `none` or `skip`                                                                                       |
+| `newerMajor`      | object or null | The latest newer major version of the module (see [Newer major versions](#newer-major-versions)): `null` with `--no-major-check`, and when it is not checked                    |
 
 `install` has these fields:
 
@@ -249,6 +306,19 @@ it was inspected, before any install.
 - `succeeded`: whether `go install` exited with status 0
 - `error`: the error, `""` on success
 - `output`: the output of `go install`
+
+`newerMajor` has these fields:
+
+- `status`: `available`, `none` (no newer major has a release) or `unknown` (the
+  lookup failed)
+- `module`: the module path of the newer major, such as
+  `github.com/golangci/golangci-lint/v2`; `""` unless `status` is `available`
+- `package`: the binary's package in that module (a guess, not checked); `""`
+  when the binary's package is not in its module
+- `version`: the latest release of `module`
+- `error`: why the lookup failed, `""` otherwise. With `available`, it is why
+  the next major could not be looked up, so `version` may not be the latest
+  major
 
 A binary built from source can have `status` `can-upgrade` and `action` `skip`,
 so select on `action` to find what is upgraded.
@@ -294,6 +364,10 @@ With `-o json`, the codes are in `binaries[].problems[].code`.
 1. Look up the latest version of each module with
    `go list -m -f "{{.Version}}" <module>@latest`, at most `--jobs` `go`
    commands at a time.
+
+1. With `-o wide`, `-o json` and `-o go-template`, look up newer major versions
+   with `go list -m -f "{{.Version}}" <module>/v{N+1}@latest`, through the same
+   `--jobs` limit.
 
 1. If the latest version is newer (compared as semantic versions), run
    `go install <package>@<latest version>`. Installs also run in parallel.
