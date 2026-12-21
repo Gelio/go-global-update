@@ -61,3 +61,13 @@ func TestPlanUpdate(t *testing.T) {
 		})
 	}
 }
+
+func TestPlanPinnedDestination(t *testing.T) {
+	b := gobinaries.GoBinary{
+		Version: "v1.0.0", LatestVersion: "v1.1.0",
+		PinnedDestination: true,
+	}
+	assert.Equal(t, plannedUpdate{action: ActionSkip, skipReason: SkipPinnedDestination}, planUpdate(b, false))
+	b.LatestVersion = b.Version
+	assert.Equal(t, plannedUpdate{action: ActionSkip, skipReason: SkipPinnedDestination}, planUpdate(b, true))
+}

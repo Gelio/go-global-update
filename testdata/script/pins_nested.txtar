@@ -1,0 +1,8 @@
+exec go install example.com/tool/v3/cmd/tool@v3.0.0
+exec go-global-update pin tool$exe@v3
+exec go-global-update pins
+stdout 'tool\s+v3\s+example.com/tool/v3/cmd/tool'
+exec go-global-update --debug tool$exe
+stdout 'can upgrade to v3.1.0 \(pinned v3\)'
+stderr 'list -m -f \{\{.Version\}\} example.com/tool/v3@v3\]'
+stderr 'install example.com/tool/v3/cmd/tool@v3.1.0\]'

@@ -1,0 +1,94 @@
+env GO_GLOBAL_UPDATE_CONFIG=$WORK/pins.json
+exec go install example.com/hello@v1.0.0
+exec go install example.com/greet@v1.0.0
+exec go-global-update pins
+! stdout .
+! exec go-global-update pin hello@latest
+! exec go-global-update pin hello@<v2
+! exec go-global-update pin hello@branch
+! exec go-global-update pin hello@v9
+! exists pins.json
+! exec go-global-update pin --unknown hello@v1
+! exec go-global-update pin --help --unknown
+exec go-global-update pin --help
+stdout 'note'
+exec go-global-update pin --note waiting hello@v1.0.0
+stdout 'Pinned hello to v1.0.0'
+! exec go-global-update pin --note changed hello@v9
+exec go-global-update -n -o wide
+stdout 'v2.0.0\s+pinned \(v1.0.0\)'
+exec go-global-update -n '-o=go-template={{range .binaries}}{{with .pin}}{{.version}}{{end}}{{end}}'
+stdout '^v1.0.0$'
+exec go-global-update -n -o json
+jsonget stdout binaries.0.pin null
+jsonget stdout binaries.1.pin.version v1.0.0
+jsonget stdout binaries.1.pin.note waiting
+jsonget stdout binaries.1.newerMajor.version v2.0.0
+exec go-global-update
+stdout 'hello(\.exe)?\s+v1.0.0\s+pinned \(v1.0.0\)'
+exec go version -m $GOBIN/greet$exe
+stdout 'v1.2.0'
+exec go-global-update --force --debug hello$exe
+stderr 'install example.com/hello@v1.0.0'
+exec go-global-update pin hello@v1.0
+exec go-global-update pins
+stdout 'hello\s+v1.0\s+example.com/hello\s+waiting'
+exec go-global-update -n
+stdout 'can upgrade to v1.0.1 \(pinned v1.0\)'
+exec go-global-update --debug hello$exe
+stderr 'install example.com/hello@v1.0.1\]'
+exec go version -m $GOBIN/hello$exe
+stdout 'v1.0.1'
+exec go-global-update pin --note '' hello@v1.0.0
+exec go-global-update pins
+! stdout waiting
+exec go-global-update --force hello$exe
+exec go version -m $GOBIN/hello$exe
+stdout 'v1.0.0'
+exec go-global-update --ignore-pins -o json
+jsonget stdout binaries.1.pin null
+jsonget stdout binaries.1.install.targetVersion v1.1.0
+! exec go-global-update unpin missing hello
+stderr missing
+exec go-global-update pins
+! stdout .
+exec go install example.com/hello@v1.0.0
+exec go-global-update hello$exe
+stdout 'can upgrade to v1.1.0'
+exec go-global-update --config other.json pin hello@v1
+exists other.json
+exec go-global-update pins
+! stdout .
+exec go-global-update pin --config other.json --note second greet@v1
+exec go-global-update --config other.json pins
+stdout 'greet\s+v1\s+example.com/greet\s+second\nhello\s+v1\s+example.com/hello'
+rm $GOBIN/greet$exe
+exec go-global-update --config other.json -n -o json
+jsonget stdout binaries.0.name hello$exe
+jsonget stdout binaries.0.pin.version v1
+jsonget stdout errors []
+exec go-global-update pins --config other.json
+stdout greet
+cp mismatch.json pins.json
+exec go install example.com/hello@v1.0.0
+exec go-global-update -n
+stderr 'WRN ignoring pin: package path mismatch'
+stdout 'hello(\.exe)?\s+v1.0.0\s+can upgrade to v1.1.0'
+! stdout 'pinned destination'
+cp bad.json pins.json
+! exec go-global-update --debug
+stderr 'pins.json'
+! stderr 'args='
+exec go-global-update --ignore-pins -n
+cp $GOBIN/hello$exe $GOBIN/pin$exe
+exec go-global-update --ignore-pins -n -- pin$exe
+stdout 'pin(\.exe)?'
+# Only the first argument can be a subcommand. (On Windows the binary is
+# pin.exe, which is no subcommand name.)
+[!windows] exec go-global-update --ignore-pins -n hello pin
+[!windows] stdout '^pin\s'
+[!windows] stdout '^hello\s'
+-- mismatch.json --
+{"version":1,"pins":{"hello":{"module":"example.com/other","version":"v1.0.0"}}}
+-- bad.json --
+{

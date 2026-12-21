@@ -14,6 +14,7 @@ import (
 	"syscall"
 
 	"github.com/Gelio/go-global-update/internal/colors"
+	"github.com/Gelio/go-global-update/internal/config"
 	"github.com/Gelio/go-global-update/internal/gobinaries"
 	"github.com/Gelio/go-global-update/internal/gocli"
 	"github.com/Gelio/go-global-update/internal/updater"
@@ -69,6 +70,7 @@ func newApp(newCmdRunner func(*slog.Logger) gocli.GoCmdRunner) *cli.Command {
 		Name:  "go-global-update",
 		Usage: "Update globally installed go binaries.",
 		UsageText: `go-global-update [global options] [binaries to update...]
+go-global-update [global options] command [command options] [arguments...]
 
 Examples:
 
@@ -95,9 +97,12 @@ If arguments are provided, only those binaries will be updated.`,
 		OnUsageError: func(_ context.Context, _ *cli.Command, err error, _ bool) error {
 			return usageError(err)
 		},
+		Commands: pinCommands(newCmdRunner),
 		// NOTE: urfave/cli v3 leaves the default of bool flags out of the help.
 		// DefaultText keeps the "(default: false)" that v2 showed.
 		Flags: []cli.Flag{
+			&cli.StringFlag{Name: "config", Usage: "Read pins from `PATH`"},
+			&cli.BoolFlag{Name: "ignore-pins", Usage: "Ignore version pins for this update", DefaultText: "false"},
 			&cli.BoolFlag{
 				Name:        "debug",
 				Usage:       "Display debug information",
@@ -157,8 +162,6 @@ If arguments are provided, only those binaries will be updated.`,
 
 			logger := newLogger(c.Bool("debug"), forceColors, outputFormat.IsMachine())
 
-			cmdRunner := newCmdRunner(logger)
-
 			options := updater.Options{
 				Output:           outputFormat,
 				DryRun:           c.Bool("dry-run"),
@@ -173,6 +176,21 @@ If arguments are provided, only those binaries will be updated.`,
 				return fmt.Errorf("--dry-run and --force options cannot be used together")
 			}
 
+			if !c.Bool("ignore-pins") {
+				path, err := config.Path(c.String("config"))
+				if err != nil {
+					// Only the default path can fail, such as without $HOME in
+					// a container: there can be no pins there.
+					logger.Debug("no user config directory, so no pins", "error", err)
+				} else {
+					cfg, err := config.Load(path)
+					if err != nil {
+						return err
+					}
+					options.Pins = cfg.Pins
+				}
+			}
+			cmdRunner := newCmdRunner(logger)
 			return updater.UpdateBinaries(
 				logger,
 				options,
@@ -211,7 +229,8 @@ func runApp(ctx context.Context, app *cli.Command, args []string) error {
 }
 
 // checkLeadingFlags checks the flags in args (the program name first) up to
-// the first positional argument or "--". It returns the index of that "--",
+// the first positional argument or "--", continuing with a selected
+// subcommand and its flags. It returns the root index of that "--",
 // or of the first positional argument if it needs a "--" before it (see
 // runApp), or -1. It
 // rejects what urfave/cli v2 rejected and v3 lets through or reads
@@ -227,6 +246,14 @@ func runApp(ctx context.Context, app *cli.Command, args []string) error {
 // It runs before v3, so --help does not hide these errors. It does not check
 // flag values: v3 does, after it handles --help.
 func checkLeadingFlags(cmd *cli.Command, args []string) (int, error) {
+	root := cmd
+	lookup := func(name string) cli.Flag {
+		flag := lookupFlag(cmd, name)
+		if flag == nil && cmd != root {
+			return lookupFlag(root, name)
+		}
+		return flag
+	}
 	forms := map[cli.Flag]string{}
 	use := func(flag cli.Flag, name string) error {
 		if form, ok := forms[flag]; ok && form != name {
@@ -236,14 +263,27 @@ func checkLeadingFlags(cmd *cli.Command, args []string) (int, error) {
 		return nil
 	}
 
+argsLoop:
 	for i := 1; i < len(args); i++ {
 		arg := args[i]
 		if arg == "--" {
+			if cmd != root {
+				return -1, nil
+			}
 			return i, nil
 		}
 		if len(arg) < 2 || arg[0] != '-' {
 			// The first positional argument.
+			for _, sub := range cmd.Commands {
+				if sub.Name == arg {
+					cmd = sub
+					continue argsLoop
+				}
+			}
 			if strings.HasPrefix(strings.TrimSpace(arg), "-") {
+				if cmd != root {
+					return -1, fmt.Errorf("flag provided but not defined: %q", arg)
+				}
 				return i, nil
 			}
 			return -1, nil
@@ -259,12 +299,12 @@ func checkLeadingFlags(cmd *cli.Command, args []string) (int, error) {
 			return -1, fmt.Errorf("bad flag syntax: %s", arg)
 		}
 
-		flags := []cli.Flag{lookupFlag(cmd, name)}
-		if flags[0] == nil && !long && !hasValue && cmd.UseShortOptionHandling {
+		flags := []cli.Flag{lookup(name)}
+		if flags[0] == nil && !long && !hasValue && (cmd.UseShortOptionHandling || root.UseShortOptionHandling) {
 			// A group of short flags, such as -nv.
 			flags = flags[:0]
 			for _, r := range name {
-				flags = append(flags, lookupFlag(cmd, string(r)))
+				flags = append(flags, lookup(string(r)))
 			}
 		}
 		for j, flag := range flags {

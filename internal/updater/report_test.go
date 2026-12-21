@@ -74,12 +74,13 @@ func TestReportSchema(t *testing.T) {
 		shfmt := binaries[0].(map[string]any)
 		assertKeys(t, []string{
 			"name", "path", "package", "module", "version", "latestVersion", "status",
-			"builtFromSource", "buildTags", "action", "skipReason", "problems", "install", "newerMajor",
+			"builtFromSource", "buildTags", "action", "skipReason", "problems", "install", "newerMajor", "pin",
 		}, shfmt)
 		assert.Equal(t, map[string]any{
 			"name": "shfmt", "path": "/gobin/shfmt", "package": "mvdan.cc/sh/v3/cmd/shfmt", "module": "mvdan.cc/sh/v3",
 			"version": "v3.4.2", "latestVersion": "v3.4.3", "status": "can-upgrade", "builtFromSource": false,
 			"buildTags": []any{"a"}, "action": "upgrade", "skipReason": "",
+			"pin":      nil,
 			"problems": []any{map[string]any{"code": "E005", "url": "u", "hint": "h"}},
 			"install": map[string]any{
 				"executable": "shfmt", "targetVersion": "v3.4.3", "succeeded": false,

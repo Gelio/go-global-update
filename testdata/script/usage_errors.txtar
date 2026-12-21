@@ -84,3 +84,25 @@ stdout 'hello(\.exe)?\s+v1.0.0\s+can upgrade to v1.1.0'
 exec go-global-update --help --jobs invalid
 stdout 'GLOBAL OPTIONS'
 ! stderr .
+
+! exec go-global-update --dry-run pin hello@v1
+stderr 'incorrect usage: --dry-run cannot be used with the pin command'
+! exec go-global-update unpin --force hello
+stderr 'incorrect usage: --force cannot be used with the unpin command'
+! exec go-global-update --ignore-pins pins
+stderr 'incorrect usage: --ignore-pins cannot be used with the pins command'
+! exec go-global-update pins -o json
+stderr 'incorrect usage: --output cannot be used with the pins command'
+! exec go-global-update --jobs 2 pins
+stderr 'incorrect usage: --jobs cannot be used with the pins command'
+! exec go-global-update --no-major-check pins
+stderr 'incorrect usage: --no-major-check cannot be used with the pins command'
+! exec go-global-update -v pins
+stderr 'incorrect usage: --verbose cannot be used with the pins command'
+! exec go-global-update pin hello@v1 --help --unknown
+stderr 'incorrect usage: pin takes one'
+! exec go-global-update pin hello@v1 --note x
+stderr 'incorrect usage: pin takes one'
+
+! exec go-global-update pin --help ' --unknown'
+stderr 'incorrect usage: flag provided but not defined'

@@ -63,6 +63,7 @@ func TestScripts(t *testing.T) {
 		Setup: func(env *testscript.Env) error {
 			gobin := filepath.Join(env.WorkDir, "gobin")
 			env.Setenv("GOBIN", gobin)
+			env.Setenv("GO_GLOBAL_UPDATE_CONFIG", filepath.Join(env.WorkDir, "config.json"))
 			env.Setenv("GOPROXY", proxy.URL)
 			env.Setenv("GOSUMDB", "off")
 			env.Setenv("GOTOOLCHAIN", "local")
