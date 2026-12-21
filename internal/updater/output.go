@@ -202,6 +202,16 @@ func (p *tablePrinter) print(results []gobinaries.IntrospectionResult, skipNotGo
 			latestVersionInfo = p.colors.NewDecorator(color.FgYellow)("cannot upgrade")
 		}
 
+		if binary.Pin != nil {
+			if binary.UpgradeStatus() == gobinaries.StatusUpToDate {
+				latestVersionInfo = fmt.Sprintf("pinned (%s)", binary.Pin.Version)
+			} else {
+				latestVersionInfo += fmt.Sprintf(" (pinned %s)", binary.Pin.Version)
+			}
+		}
+		if binary.PinnedDestination {
+			latestVersionInfo += " (pinned destination)"
+		}
 		// NOTE: only the last column can safely use ANSI color codes. Otherwise,
 		// column widths can be mismatched due to color codes used only in some
 		// rows.

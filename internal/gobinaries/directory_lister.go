@@ -5,6 +5,8 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+
+	"github.com/Gelio/go-global-update/internal/config"
 )
 
 type DirectoryLister interface {
@@ -34,4 +36,23 @@ func (*FilesystemDirectoryLister) ListDirectoryEntries(path string) ([]string, e
 	}
 
 	return names, nil
+}
+
+// ResolveBinaryName returns the actual directory entry for a named binary,
+// leaving an unmatched name for inspection to report as before.
+func ResolveBinaryName(name string, entries []string) string {
+	if filepath.Clean(name) != filepath.Base(name) {
+		return name
+	}
+	for _, entry := range entries {
+		if entry == filepath.Base(name) {
+			return entry
+		}
+	}
+	for _, entry := range entries {
+		if config.EqualNames(entry, name) {
+			return entry
+		}
+	}
+	return name
 }

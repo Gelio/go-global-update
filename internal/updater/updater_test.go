@@ -413,7 +413,7 @@ func TestGetExecutableBinariesPath(t *testing.T) {
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
 			goCLI := gocli.New(&goclitest.TestGoCmdRunner{Responses: c.responses})
-			got, err := getExecutableBinariesPath(&goCLI)
+			got, err := GetExecutableBinariesPath(&goCLI)
 			if c.wantErr != "" {
 				assert.EqualError(t, err, c.wantErr)
 				return
@@ -1220,7 +1220,7 @@ func TestExecutableName(t *testing.T) {
 		"command-line-arguments":          "command-line-arguments",
 	}
 	for pathURL, want := range cases {
-		assert.Equal(t, want, executableName(pathURL), pathURL)
+		assert.Equal(t, want, gobinaries.ExecutableName(pathURL), pathURL)
 	}
 }
 
@@ -1238,4 +1238,11 @@ func TestRequestedDirectoryFails(t *testing.T) {
 
 	assert.EqualError(t, err, "could not inspect 1 binary(ies)")
 	assert.Contains(t, output.String(), "is not a regular file")
+}
+
+func TestResolveBinaryNamesDeduplicatesLiteralNames(t *testing.T) {
+	lister := &gobinariestest.TestSuccessDirectoryLister{Entries: []string{"hello"}}
+	names, err := resolveBinaryNames([]string{"./hello", "hello", "hello"}, lister, gobinariestest.GOBIN)
+	require.NoError(t, err)
+	assert.Equal(t, []string{"./hello", "hello"}, names)
 }

@@ -1,6 +1,11 @@
 package gobinaries
 
-import "golang.org/x/mod/semver"
+import (
+	"path"
+
+	"github.com/Gelio/go-global-update/internal/config"
+	"golang.org/x/mod/semver"
+)
 
 type GoBinary struct {
 	// ModuleURL is the `mod` URL from `go version -m`
@@ -9,9 +14,11 @@ type GoBinary struct {
 	PathURL string
 	Name    string
 	// Path is the filesystem path to this binary.
-	Path          string
-	Version       string
-	LatestVersion string
+	Path              string
+	Version           string
+	LatestVersion     string
+	Pin               *config.Pin
+	PinnedDestination bool
 
 	// VCS is the `build vcs=` setting from `go version -m` (e.g. "git"). It is
 	// empty for binaries built from the module cache.
@@ -78,4 +85,30 @@ func (b *GoBinary) BuiltWithGoBuild() bool {
 	// Binaries built with `go build main.go` have a very distinct path.
 	// See https://github.com/Gelio/go-global-update/issues/3#issuecomment-1071566068
 	return b.PathURL == "command-line-arguments"
+}
+
+// ExecutableName returns the file name go install gives the binary of
+// pathURL: its last element, or the one before a major version suffix such as
+// /v2 (like cmd/go's DefaultExecName).
+func ExecutableName(pathURL string) string {
+	dir, name := path.Split(pathURL)
+	if dir != "" && isMajorVersionSuffix(name) {
+		_, name = path.Split(path.Clean(dir))
+	}
+
+	return name
+}
+
+// isMajorVersionSuffix reports whether elem is vN with N >= 2.
+func isMajorVersionSuffix(elem string) bool {
+	if len(elem) < 2 || elem[0] != 'v' || elem[1] == '0' || elem == "v1" {
+		return false
+	}
+	for _, c := range elem[1:] {
+		if c < '0' || c > '9' {
+			return false
+		}
+	}
+
+	return true
 }

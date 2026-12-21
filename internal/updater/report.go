@@ -34,6 +34,7 @@ type Report struct {
 // ReportBinary describes a binary as inspected before any install, what the
 // updater does with it, and the install that ran.
 type ReportBinary struct {
+	Pin             *ReportPin               `json:"pin"`
 	Name            string                   `json:"name"`
 	Path            string                   `json:"path"`
 	Package         string                   `json:"package"`
@@ -52,6 +53,11 @@ type ReportBinary struct {
 	Install *ReportInstall `json:"install"`
 	// NewerMajor is nil when the check did not run or does not apply.
 	NewerMajor *ReportNewerMajor `json:"newerMajor"`
+}
+
+type ReportPin struct {
+	Version string `json:"version"`
+	Note    string `json:"note,omitempty"`
 }
 
 // ReportNewerMajor is the latest newer major version of a binary's module.
@@ -144,7 +150,12 @@ func newReportBinary(b gobinaries.GoBinary, force bool) ReportBinary {
 		problems = append(problems, newReportProblem(&binaryBuiltFromSourceProblem, ""))
 	}
 
+	var pin *ReportPin
+	if b.Pin != nil {
+		pin = &ReportPin{Version: b.Pin.Version, Note: b.Pin.Note}
+	}
 	return ReportBinary{
+		Pin:             pin,
 		Name:            b.Name,
 		Path:            b.Path,
 		Package:         b.PathURL,
@@ -181,7 +192,7 @@ func newReportProblem(p *CommonUpdateProblem, goInstallOutput string) ReportProb
 // its output; they are recorded only for a failed install.
 func (r *Report) setInstall(p plannedInstall, output string, err error, problems []CommonUpdateProblem) {
 	install := &ReportInstall{
-		Executable:    executableName(p.binary.PathURL) + executableSuffix,
+		Executable:    gobinaries.ExecutableName(p.binary.PathURL) + executableSuffix,
 		TargetVersion: p.targetVersion,
 		Succeeded:     err == nil,
 		Output:        output,

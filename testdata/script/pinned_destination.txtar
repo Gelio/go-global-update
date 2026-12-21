@@ -1,0 +1,68 @@
+env GO_GLOBAL_UPDATE_CONFIG=$WORK/pins.json
+exec go install example.com/hello@v1.0.0
+exec go-global-update pin ./hello@v1.0.0
+[windows] exec go-global-update pin HELLO.EXE@v1.0.0
+[windows] exec go-global-update -n HELLO.EXE
+[windows] stdout '^HELLO.EXE\s+v1.0.0\s+pinned'
+exec go-global-update pins
+stdout '^hello\s+v1.0.0\s+example.com/hello'
+cp $GOBIN/hello$exe $GOBIN/hello-copy$exe
+exec go-global-update -o json hello$exe hello-copy$exe
+jsonget stdout binaries.0.pin.version v1.0.0
+jsonget stdout binaries.0.install null
+jsonget stdout binaries.1.pin null
+jsonget stdout binaries.1.latestVersion v1.1.0
+jsonget stdout binaries.1.skipReason pinned-destination
+jsonget stdout binaries.1.install null
+exec go-global-update -n -o json ./hello$exe hello$exe
+jsonget stdout binaries.0.name ./hello$exe
+jsonget stdout binaries.0.pin.version v1.0.0
+jsonget stdout binaries.1.name hello$exe
+exec go-global-update pin hello@v1.0.1
+exec go install example.com/hello@v1.1.0
+exec go-global-update hello$exe hello-copy$exe
+stdout 'go install would overwrite hello, and one of them is pinned'
+exec go version -m $GOBIN/hello$exe
+stdout v1.1.0
+exec go-global-update --force hello-copy$exe
+stdout 'go install would overwrite hello, and one of them is pinned'
+exec go version -m $GOBIN/hello$exe
+stdout v1.1.0
+cp mismatch.json pins.json
+exec go-global-update -n hello-copy$exe
+stdout 'pinned destination'
+exec go-global-update -o json hello-copy$exe
+jsonget stdout binaries.0.skipReason pinned-destination
+jsonget stdout binaries.0.install null
+stderr 'go install would overwrite hello, and one of them is pinned'
+exec go-global-update unpin ./hello
+exec go-global-update pins
+! stdout .
+
+# A renamed copy cannot be pinned: updating it would write hello.
+! exec go-global-update pin hello-copy$exe@v1.0.0
+stderr 'cannot pin hello-copy: go install would write hello instead'
+exec go-global-update pins
+! stdout .
+
+# With such a pin in an edited config, hello is not downgraded.
+exec go install example.com/hello@v1.0.0
+cp $GOBIN/hello$exe $GOBIN/hello-copy$exe
+exec go install example.com/hello@v1.1.0
+cp copy.json pins.json
+exec go-global-update hello$exe hello-copy$exe
+stdout 'go install would overwrite hello, and one of them is pinned'
+exec go version -m $GOBIN/hello$exe
+stdout v1.1.0
+# Neither is it by a copy with the same name in a subdirectory.
+mkdir $GOBIN/backup
+cp $GOBIN/hello-copy$exe $GOBIN/backup/hello$exe
+exec go-global-update pin hello@v1.0.1
+exec go-global-update backup/hello$exe
+stdout 'go install would overwrite hello, and one of them is pinned'
+exec go version -m $GOBIN/hello$exe
+stdout v1.1.0
+-- mismatch.json --
+{"version":1,"pins":{"hello":{"module":"example.com/other","version":"v1.0.0"}}}
+-- copy.json --
+{"version":1,"pins":{"hello-copy":{"module":"example.com/hello","version":"v1.0.1"}}}

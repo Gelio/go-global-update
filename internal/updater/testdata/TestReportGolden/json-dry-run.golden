@@ -4,6 +4,7 @@
   "gobin": "/home/test/go/bin",
   "binaries": [
     {
+      "pin": null,
       "name": "gofumpt",
       "path": "/home/test/go/bin/gofumpt",
       "package": "mvdan.cc/gofumpt",
@@ -26,6 +27,7 @@
       }
     },
     {
+      "pin": null,
       "name": "gofumpt-old",
       "path": "/home/test/go/bin/gofumpt-old",
       "package": "mvdan.cc/gofumpt",
@@ -48,6 +50,7 @@
       }
     },
     {
+      "pin": null,
       "name": "shfmt",
       "path": "/home/test/go/bin/shfmt",
       "package": "mvdan.cc/sh/v3/cmd/shfmt",
@@ -70,6 +73,7 @@
       }
     },
     {
+      "pin": null,
       "name": "gopls",
       "path": "/home/test/go/bin/gopls",
       "package": "golang.org/x/tools/gopls",
@@ -92,6 +96,7 @@
       }
     },
     {
+      "pin": null,
       "name": "odd",
       "path": "/home/test/go/bin/odd",
       "package": "example.com/odd",
@@ -114,6 +119,7 @@
       }
     },
     {
+      "pin": null,
       "name": "built",
       "path": "/home/test/go/bin/built",
       "package": "command-line-arguments",
@@ -136,6 +142,7 @@
       "newerMajor": null
     },
     {
+      "pin": null,
       "name": "vcs",
       "path": "/home/test/go/bin/vcs",
       "package": "example.com/vcs",
@@ -164,6 +171,7 @@
       }
     },
     {
+      "pin": null,
       "name": "tagged",
       "path": "/home/test/go/bin/tagged",
       "package": "example.com/tagged/cmd/tagged",
@@ -189,6 +197,7 @@
       }
     },
     {
+      "pin": null,
       "name": "newgo",
       "path": "/home/test/go/bin/newgo",
       "package": "example.com/newgo",

@@ -9,6 +9,7 @@ import (
 	"regexp"
 	"strings"
 
+	"github.com/Gelio/go-global-update/internal/config"
 	"github.com/Gelio/go-global-update/internal/gocli"
 )
 
@@ -29,17 +30,61 @@ type Introspecter struct {
 	cmdRunner gocli.GoCmdRunner
 	gobin     string
 	logger    *slog.Logger
+	// Pins is read-only during introspection.
+	Pins map[string]config.Pin
 }
 
 func NewIntrospecter(cmdRunner gocli.GoCmdRunner, gobin string, logger *slog.Logger) Introspecter {
 	return Introspecter{
-		cmdRunner,
-		gobin,
-		logger,
+		cmdRunner: cmdRunner,
+		gobin:     gobin,
+		logger:    logger,
 	}
 }
 
 func (i *Introspecter) Introspect(binaryName string) (GoBinary, error) {
+	goBinary, err := i.InspectInstalled(binaryName)
+	if err != nil {
+		return GoBinary{}, err
+	}
+	query := "latest"
+	// Pins are for the binaries in GOBIN itself, not in its subdirectories.
+	inGOBIN := filepath.Clean(binaryName) == filepath.Base(binaryName)
+	if _, pin, ok := config.FindPin(i.Pins, binaryName); ok && inGOBIN {
+		if pin.Module == goBinary.PathURL {
+			goBinary.Pin = &pin
+			query = pin.Version
+		} else {
+			i.logger.Warn("ignoring pin: package path mismatch", "name", binaryName, "pinned", pin.Module, "installed", goBinary.PathURL)
+		}
+	}
+	// go install names the executable after the package, so updating a
+	// renamed copy, or one in a subdirectory, overwrites another binary. With a pin on either of them,
+	// that could move the other one to the wrong version.
+	destination := ExecutableName(goBinary.PathURL)
+	isDestination := inGOBIN && config.EqualNames(destination, binaryName)
+	if _, _, ok := config.FindPin(i.Pins, destination); !isDestination && (ok || goBinary.Pin != nil) {
+		goBinary.PinnedDestination = true
+	}
+	if goBinary.ModuleURL != "" && !goBinary.BuiltWithGoBuild() {
+		latestVersion, err := i.getLatestModuleVersion(goBinary.ModuleURL, query)
+		switch {
+		case err == nil:
+			goBinary.LatestVersion = latestVersion
+		case goBinary.Pin != nil:
+			return GoBinary{}, fmt.Errorf("could not resolve pin %s for %s: %w", query, binaryName, err)
+		case goBinary.BuiltFromSource():
+			i.logger.Debug("could not get latest version of a binary built from source", "name", binaryName, "error", err, "output", latestVersion)
+		default:
+			return GoBinary{}, fmt.Errorf("could not get latest version of %v: %w", goBinary.ModuleURL, err)
+		}
+	}
+	i.logger.Debug("introspected binary", "name", binaryName, "binary", goBinary)
+	return goBinary, nil
+}
+
+// InspectInstalled reads the installed binary without resolving a version query.
+func (i *Introspecter) InspectInstalled(binaryName string) (GoBinary, error) {
 	binaryPath := filepath.Join(i.gobin, binaryName)
 	// Stat follows symlinks. Other stat errors, such as a missing file, are
 	// left to `go version -m`, which reports them.
@@ -61,25 +106,6 @@ func (i *Introspecter) Introspect(binaryName string) (GoBinary, error) {
 		VCS:       moduleInfo.vcs,
 		BuildTags: moduleInfo.buildTags,
 	}
-
-	// NOTE: module URL may be missing on go 1.18 for binaries built using `go build`
-	// In case the package is built from source (path is
-	// "command-line-arguments"), behave consistently on all go versions
-	if moduleInfo.moduleURL != "" && moduleInfo.pathURL != "command-line-arguments" {
-		latestVersion, err := i.getLatestModuleVersion(moduleInfo.moduleURL)
-		switch {
-		case err == nil:
-			goBinary.LatestVersion = latestVersion
-		case goBinary.BuiltFromSource():
-			// The module may be unpublished. A source build is never updated
-			// (E001), so its latest version is not needed.
-			i.logger.Debug("could not get latest version of a binary built from source",
-				"name", binaryName, "error", err, "output", latestVersion)
-		default:
-			return GoBinary{}, fmt.Errorf("could not get latest version of %v: %w", moduleInfo.moduleURL, err)
-		}
-	}
-	i.logger.Debug("introspected binary", "name", binaryName, "binary", goBinary)
 
 	return goBinary, nil
 }
@@ -124,11 +150,15 @@ func (i *Introspecter) getModuleInfo(binaryPath string) (*parsedGoModuleInfo, er
 	return goModuleInfo, nil
 }
 
-func (i *Introspecter) getLatestModuleVersion(moduleURL string) (string, error) {
-	latestVersionModule := fmt.Sprintf("%s@latest", moduleURL)
+func (i *Introspecter) getLatestModuleVersion(moduleURL, query string) (string, error) {
+	latestVersionModule := moduleURL + "@" + query
 	// NOTE: stdout only: go may print warnings on stderr even when it
 	// succeeds, which would make the version invalid.
-	return i.cmdRunner.RunGoCommandStdout("list", "-m", "-f", "{{.Version}}", latestVersionModule)
+	version, err := i.cmdRunner.RunGoCommandStdout("list", "-m", "-f", "{{.Version}}", latestVersionModule)
+	if err == nil && query != "latest" && !config.MatchesQuery(query, version) {
+		return "", fmt.Errorf("pin %s resolved to unexpected version %s", query, version)
+	}
+	return version, err
 }
 
 func findModuleURLInModuleOutput(output string) *parsedGoModuleInfo {

@@ -5,7 +5,6 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
-	"path"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -13,12 +12,14 @@ import (
 	"time"
 
 	"github.com/Gelio/go-global-update/internal/colors"
+	"github.com/Gelio/go-global-update/internal/config"
 	"github.com/Gelio/go-global-update/internal/gobinaries"
 	"github.com/Gelio/go-global-update/internal/gocli"
 	"github.com/fatih/color"
 )
 
 type Options struct {
+	Pins map[string]config.Pin
 	// Verbose prints the output of successful installs too.
 	Verbose bool
 	DryRun  bool
@@ -79,7 +80,7 @@ func UpdateBinaries(
 	// NOTE: go env runs once, before the limiter exists, in the caller's
 	// working directory.
 	envCLI := gocli.New(cmdRunner)
-	gobin, err := getExecutableBinariesPath(&envCLI)
+	gobin, err := GetExecutableBinariesPath(&envCLI)
 	if err != nil {
 		return fmt.Errorf("could not determine GOBIN path: %w", err)
 	}
@@ -97,6 +98,7 @@ func UpdateBinaries(
 	gobinCLI := gocli.New(runner)
 
 	introspecter := gobinaries.NewIntrospecter(runner, gobin, logger)
+	introspecter.Pins = options.Pins
 	binaryNames, err := resolveBinaryNames(options.BinariesToUpdate, lister, gobin)
 	if err != nil {
 		return err
@@ -315,6 +317,9 @@ func updateBinaries(
 					binary.Version, binary.LatestVersion)
 				fmt.Fprintf(out, "    Reinstalling it would downgrade it.\n\n")
 
+			case SkipPinnedDestination:
+				fmt.Fprintf(out, "Skipping %s: go install would overwrite %s, and one of them is pinned\n", binaryNameFormatter(binary.Name), gobinaries.ExecutableName(binary.PathURL))
+
 			case SkipUnknownLatestVersion:
 				fmt.Fprintf(out, "Skipping reinstalling %s\n", binaryNameFormatter(binary.Name))
 				fmt.Fprintf(out, "    The latest version of %s is unknown.\n\n", binary.Name)
@@ -336,7 +341,7 @@ func updateBinaries(
 	var groups [][]int
 	groupOf := map[string]int{}
 	for i, p := range binariesToUpdate {
-		name := strings.ToLower(executableName(p.binary.PathURL))
+		name := strings.ToLower(gobinaries.ExecutableName(p.binary.PathURL))
 		g, ok := groupOf[name]
 		if !ok {
 			g = len(groups)
@@ -364,6 +369,8 @@ func updateBinaries(
 			for group := range queue {
 				for _, i := range group {
 					p := binariesToUpdate[i]
+					// NOTE: a pinned binary too is installed at the exact version
+					// its pin resolved to, not at the pin's query.
 					output, err := goCLI.UpgradePackage(p.binary.PathURL, p.targetVersion, p.binary.BuildTags)
 					done[i] <- installResult{output, err}
 				}
@@ -422,33 +429,8 @@ func updateBinaries(
 	return nil
 }
 
-// executableName returns the file name go install gives the binary of
-// pathURL: its last element, or the one before a major version suffix such as
-// /v2 (like cmd/go's DefaultExecName).
-func executableName(pathURL string) string {
-	dir, name := path.Split(pathURL)
-	if dir != "" && isMajorVersionSuffix(name) {
-		_, name = path.Split(path.Clean(dir))
-	}
-
-	return name
-}
-
-// isMajorVersionSuffix reports whether elem is vN with N >= 2.
-func isMajorVersionSuffix(elem string) bool {
-	if len(elem) < 2 || elem[0] != 'v' || elem[1] == '0' || elem == "v1" {
-		return false
-	}
-	for _, c := range elem[1:] {
-		if c < '0' || c > '9' {
-			return false
-		}
-	}
-
-	return true
-}
-
-func getExecutableBinariesPath(cli *gocli.GoCLI) (string, error) {
+// GetExecutableBinariesPath resolves the directory where go install writes binaries.
+func GetExecutableBinariesPath(cli *gocli.GoCLI) (string, error) {
 	gobin, err := getEnvVar(cli, "GOBIN")
 	if err != nil {
 		return "", err
