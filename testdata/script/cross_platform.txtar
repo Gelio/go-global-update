@@ -1,0 +1,47 @@
+# Updates must not report success when GOOS/GOARCH differ from the host (#55).
+
+# Remember the host platform before GOOS/GOARCH are changed below.
+env HOSTOS=$GOOS
+env HOSTARCH=$GOARCH
+exec go install example.com/hello@v1.0.0
+
+# Without GOBIN, go install would write to $GOPATH/bin/<goos>_<goarch>.
+mkdir $GOPATH/bin
+cp $GOBIN/hello$exe $GOPATH/bin/hello$exe
+env GOBIN=
+[!windows] env GOOS=windows
+[windows] env GOOS=linux
+! exec go-global-update
+stderr 'GOOS'
+exec go version -m $GOPATH/bin/hello$exe
+stdout 'mod\s+example.com/hello\s+v1.0.0\s'
+env GOOS=
+
+# A dry run is refused too, since its report would be misleading.
+env GOARCH=386
+[386] env GOARCH=amd64
+! exec go-global-update --dry-run
+stderr 'GOARCH'
+
+# With GOBIN set, a different GOARCH is refused as well.
+env GOARCH=
+env GOBIN=$WORK/gobin
+env GOARCH=386
+[386] env GOARCH=amd64
+! exec go-global-update
+stderr 'GOARCH'
+exec go version -m $GOBIN/hello$exe
+stdout 'mod\s+example.com/hello\s+v1.0.0\s'
+
+# Matching the host explicitly still updates.
+env GOARCH=
+env GOOS=$HOSTOS
+env GOARCH=$HOSTARCH
+# Both values must be non-empty.
+[!windows] exec echo $GOOS $GOARCH
+[windows] exec cmd /c echo $GOOS $GOARCH
+stdout '^[^ ]+ [^ ]+?$'
+exec go-global-update
+stdout 'hello(\.exe)?\s+v1.0.0\s+can upgrade to v1.1.0'
+exec go version -m $GOBIN/hello$exe
+stdout 'mod\s+example.com/hello\s+v1.1.0\s'

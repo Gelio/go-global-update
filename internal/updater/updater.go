@@ -71,7 +71,8 @@ func UpdateBinaries(
 		installLog = errOut
 	}
 
-	// NOTE: go env runs once, before the limiter exists, in the caller's
+	// NOTE: go env runs twice here, once for GOBIN and once for the host
+	// platform check, both before the limiter exists and in the caller's
 	// working directory.
 	envCLI := gocli.New(cmdRunner)
 	gobin, err := getExecutableBinariesPath(&envCLI)
@@ -80,6 +81,10 @@ func UpdateBinaries(
 	}
 
 	logger.Debug("found GOBIN path", "GOBIN", gobin)
+
+	if err := checkHostPlatform(cmdRunner); err != nil {
+		return err
+	}
 
 	// One limiter bounds every go command that runs from now on.
 	runner := gocli.NewLimitedCmdRunner(cmdRunner.WithDir(gobin), options.Jobs)
@@ -396,4 +401,32 @@ func getEnvVar(cli *gocli.GoCLI, name string) (string, error) {
 	}
 
 	return value, nil
+}
+
+// checkHostPlatform refuses to run when GOOS or GOARCH differ from the host.
+// go install would then cross-compile: with GOBIN unset it writes to
+// $GOPATH/bin/<goos>_<goarch> and leaves the binaries in $GOPATH/bin alone,
+// and with GOBIN set it fails.
+func checkHostPlatform(cmdRunner gocli.GoCmdRunner) error {
+	out, err := cmdRunner.RunGoCommandStdout("env", "GOOS", "GOARCH", "GOHOSTOS", "GOHOSTARCH")
+	if err != nil {
+		err = fmt.Errorf("could not run 'go env GOOS GOARCH GOHOSTOS GOHOSTARCH': %w", err)
+		if out != "" {
+			err = fmt.Errorf("%w\n%s", err, out)
+		}
+		return err
+	}
+
+	values := strings.Fields(out)
+	if len(values) != 4 {
+		return fmt.Errorf("unexpected 'go env GOOS GOARCH GOHOSTOS GOHOSTARCH' output: %q", out)
+	}
+	goos, goarch, hostOS, hostArch := values[0], values[1], values[2], values[3]
+
+	if goos != hostOS || goarch != hostArch {
+		return fmt.Errorf("GOOS/GOARCH is %s/%s, but the host is %s/%s; updating binaries for another platform is not supported",
+			goos, goarch, hostOS, hostArch)
+	}
+
+	return nil
 }

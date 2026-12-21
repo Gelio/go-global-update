@@ -65,6 +65,7 @@ func reportFixture() (names []string, responses []goclitest.MockResponse) {
 
 	responses = append(responses,
 		gobinMockResponse(),
+		hostPlatformMockResponse(),
 		brokenMockResponse(),
 		notesMockResponse(),
 		goclitest.MockResponse{Args: []string{"install", "mvdan.cc/gofumpt@v0.3.0"}},
