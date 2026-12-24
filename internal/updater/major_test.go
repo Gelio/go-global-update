@@ -84,6 +84,7 @@ func TestNewerMajorCheckedOnlyWhenShown(t *testing.T) {
 			cmdRunner := goclitest.TestGoCmdRunner{
 				Responses: []goclitest.MockResponse{
 					gobinMockResponse(),
+					hostPlatformMockResponse(),
 					goproxyMockResponse("https://proxy.golang.org,direct"),
 					gobinariestest.GetModuleInfoMockResponse(gofumpt),
 					gobinariestest.GetLatestVersionMockResponse(gofumpt.Binary),
@@ -120,6 +121,7 @@ func TestNewerMajorWithoutGOPROXY(t *testing.T) {
 	gofumpt := gobinariestest.GetGofumptMockBinary()
 	cmdRunner := goclitest.TestGoCmdRunner{Responses: []goclitest.MockResponse{
 		gobinMockResponse(),
+		hostPlatformMockResponse(),
 		{Args: []string{"env", "-json", "GOPROXY", "GOPRIVATE", "GONOPROXY", "GONOSUMDB"}, Output: "go: boom", Error: &goclitest.ExitError{Code: 1}},
 		gobinariestest.GetModuleInfoMockResponse(gofumpt),
 		gobinariestest.GetLatestVersionMockResponse(gofumpt.Binary),
@@ -184,7 +186,7 @@ func (r *inFlightRunner) WithTimeout(timeout time.Duration) gocli.GoCmdRunner {
 // The probes share the --jobs limit with the other go commands.
 func TestNewerMajorProbesShareTheLimit(t *testing.T) {
 	var names []string
-	responses := []goclitest.MockResponse{gobinMockResponse(), goproxyMockResponse("https://proxy.golang.org")}
+	responses := []goclitest.MockResponse{gobinMockResponse(), hostPlatformMockResponse(), goproxyMockResponse("https://proxy.golang.org")}
 	for _, name := range []string{"a", "b", "c", "d", "e", "f"} {
 		b := mockBinary(name, "example.com/"+name, "example.com/"+name, "v1.0.0", "v1.0.0", "")
 		names = append(names, name)
@@ -235,6 +237,7 @@ func TestNewerMajorPrivateProbe(t *testing.T) {
 	binary := mockBinary("tool", installed, installed, "v2.0.0", "v2.0.0", "")
 	runner := goclitest.TestGoCmdRunner{Responses: []goclitest.MockResponse{
 		gobinMockResponse(),
+		hostPlatformMockResponse(),
 		{Args: []string{"env", "-json", "GOPROXY", "GOPRIVATE", "GONOPROXY", "GONOSUMDB"}, Output: `{"GOPROXY":"https://proxy.golang.org,direct","GOPRIVATE":"example.com/tool/v2","GONOPROXY":"example.com/tool/v2","GONOSUMDB":"none"}`},
 		gobinariestest.GetModuleInfoMockResponse(binary),
 		gobinariestest.GetLatestVersionMockResponse(binary.Binary),

@@ -9,6 +9,7 @@ import (
 	"log/slog"
 	"os"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 	"sync"
@@ -30,6 +31,14 @@ func updateMockResponse(binary gobinaries.GoBinary, output string, err error) go
 		Args:   []string{"install", binary.PathURL + "@" + binary.LatestVersion},
 		Output: output,
 		Error:  err,
+	}
+}
+
+// hostPlatformMockResponse answers the GOOS/GOARCH check with the host platform.
+func hostPlatformMockResponse() goclitest.MockResponse {
+	return goclitest.MockResponse{
+		Args:   []string{"env", "GOOS", "GOARCH", "GOHOSTOS", "GOHOSTARCH"},
+		Output: runtime.GOOS + "\n" + runtime.GOARCH + "\n" + runtime.GOOS + "\n" + runtime.GOARCH,
 	}
 }
 
@@ -90,6 +99,7 @@ func TestUpdateAllFoundBinaries(t *testing.T) {
 	cmdRunner := goclitest.TestGoCmdRunner{
 		Responses: []goclitest.MockResponse{
 			gobinMockResponse(),
+			hostPlatformMockResponse(),
 			gobinariestest.GetLatestVersionMockResponse(gofumptMockBinary.Binary),
 			gobinariestest.GetModuleInfoMockResponse(gofumptMockBinary),
 			updateMockResponse(gofumptMockBinary.Binary, "", nil),
@@ -159,6 +169,7 @@ installed-from-source: go1.17
 	cmdRunner := goclitest.TestGoCmdRunner{
 		Responses: []goclitest.MockResponse{
 			gobinMockResponse(),
+			hostPlatformMockResponse(),
 			gobinariestest.GetLatestVersionMockResponse(builtFromSourceMockBinary.Binary),
 			gobinariestest.GetModuleInfoMockResponse(builtFromSourceMockBinary),
 			updateMockResponse(builtFromSourceMockBinary.Binary, "", nil),
@@ -215,6 +226,7 @@ func TestSkipUpgradingVCSStampedBinary(t *testing.T) {
 	lister := gobinariestest.TestSuccessDirectoryLister{Entries: []string{mockBinary.Binary.Name}}
 	cmdRunner := goclitest.TestGoCmdRunner{Responses: []goclitest.MockResponse{
 		gobinMockResponse(),
+		hostPlatformMockResponse(),
 		gobinariestest.GetModuleInfoMockResponse(mockBinary),
 		gobinariestest.GetLatestVersionMockResponse(mockBinary.Binary),
 	}}
@@ -243,6 +255,7 @@ func TestReportNewerGoRequired(t *testing.T) {
 	lister := gobinariestest.TestSuccessDirectoryLister{Entries: []string{gofumpt.Binary.Name}}
 	cmdRunner := goclitest.TestGoCmdRunner{Responses: []goclitest.MockResponse{
 		gobinMockResponse(),
+		hostPlatformMockResponse(),
 		gobinariestest.GetModuleInfoMockResponse(gofumpt),
 		gobinariestest.GetLatestVersionMockResponse(gofumpt.Binary),
 		updateMockResponse(gofumpt.Binary, installOutput, errors.New("exit status 1")),
@@ -282,6 +295,7 @@ func TestForceReinstallingBinaries(t *testing.T) {
 	cmdRunner := goclitest.TestGoCmdRunner{
 		Responses: []goclitest.MockResponse{
 			gobinMockResponse(),
+			hostPlatformMockResponse(),
 			gobinariestest.GetLatestVersionMockResponse(gofumptMockBinary.Binary),
 			gobinariestest.GetModuleInfoMockResponse(gofumptMockBinary),
 			updateMockResponse(gofumptMockBinary.Binary, "", nil),
@@ -327,6 +341,7 @@ func TestPreserveBuildTags(t *testing.T) {
 	cmdRunner := goclitest.TestGoCmdRunner{
 		Responses: []goclitest.MockResponse{
 			gobinMockResponse(),
+			hostPlatformMockResponse(),
 			gobinariestest.GetLatestVersionMockResponse(shfmtMockBinary.Binary),
 			gobinariestest.GetModuleInfoMockResponse(shfmtMockBinary),
 			{
@@ -435,6 +450,7 @@ func TestGoCommandsRunInGOBIN(t *testing.T) {
 	lister := gobinariestest.TestSuccessDirectoryLister{Entries: []string{gofumpt.Binary.Name}}
 	cmdRunner := goclitest.TestGoCmdRunner{Responses: []goclitest.MockResponse{
 		gobinMockResponse(),
+		hostPlatformMockResponse(),
 		inGOBIN(gobinariestest.GetModuleInfoMockResponse(gofumpt)),
 		inGOBIN(gobinariestest.GetLatestVersionMockResponse(gofumpt.Binary)),
 		inGOBIN(updateMockResponse(gofumpt.Binary, "", nil)),
@@ -453,6 +469,7 @@ func TestIntrospectionErrorsPrintedAfterTable(t *testing.T) {
 	lister := gobinariestest.TestSuccessDirectoryLister{Entries: []string{"broken", gofumpt.Binary.Name}}
 	cmdRunner := goclitest.TestGoCmdRunner{Responses: []goclitest.MockResponse{
 		gobinMockResponse(),
+		hostPlatformMockResponse(),
 		gobinariestest.GetModuleInfoMockResponse(gofumpt),
 		gobinariestest.GetLatestVersionMockResponse(gofumpt.Binary),
 		brokenMockResponse(),
@@ -479,6 +496,7 @@ func TestSummaryWriteErrorIsReturned(t *testing.T) {
 	lister := gobinariestest.TestSuccessDirectoryLister{Entries: []string{gofumpt.Binary.Name}}
 	cmdRunner := goclitest.TestGoCmdRunner{Responses: []goclitest.MockResponse{
 		gobinMockResponse(),
+		hostPlatformMockResponse(),
 		gobinariestest.GetModuleInfoMockResponse(gofumpt),
 		gobinariestest.GetLatestVersionMockResponse(gofumpt.Binary),
 	}}
@@ -513,6 +531,7 @@ Skipping reinstalling gofumpt
 			lister := gobinariestest.TestSuccessDirectoryLister{Entries: []string{gofumpt.Binary.Name}}
 			cmdRunner := goclitest.TestGoCmdRunner{Responses: []goclitest.MockResponse{
 				gobinMockResponse(),
+				hostPlatformMockResponse(),
 				gobinariestest.GetModuleInfoMockResponse(gofumpt),
 				gobinariestest.GetLatestVersionMockResponse(gofumpt.Binary),
 			}}
@@ -532,6 +551,7 @@ func TestVerboseDoesNotChangeTable(t *testing.T) {
 	lister := gobinariestest.TestSuccessDirectoryLister{Entries: []string{gofumpt.Binary.Name}}
 	cmdRunner := goclitest.TestGoCmdRunner{Responses: []goclitest.MockResponse{
 		gobinMockResponse(),
+		hostPlatformMockResponse(),
 		gobinariestest.GetModuleInfoMockResponse(gofumpt),
 		gobinariestest.GetLatestVersionMockResponse(gofumpt.Binary),
 	}}
@@ -554,6 +574,7 @@ func TestForceWithUnknownLatestVersionSkips(t *testing.T) {
 	cmdRunner := goclitest.TestGoCmdRunner{
 		Responses: []goclitest.MockResponse{
 			gobinMockResponse(),
+			hostPlatformMockResponse(),
 			gobinariestest.GetModuleInfoMockResponse(gofumpt),
 			gobinariestest.GetLatestVersionMockResponse(gofumpt.Binary),
 		},
@@ -612,6 +633,7 @@ func TestMachineFormatsKeepStdoutClean(t *testing.T) {
 	e002 := "go: mvdan.cc/sh/v3/cmd/shfmt@v3.4.3: module mvdan.cc/sh/v3@v3.4.3 found, but does not contain package mvdan.cc/sh/v3/cmd/shfmt"
 	cmdRunner := goclitest.TestGoCmdRunner{Responses: []goclitest.MockResponse{
 		gobinMockResponse(),
+		hostPlatformMockResponse(),
 		gobinariestest.GetModuleInfoMockResponse(gofumpt),
 		gobinariestest.GetLatestVersionMockResponse(gofumpt.Binary),
 		updateMockResponse(gofumpt.Binary, "", nil),
@@ -644,6 +666,7 @@ func TestNameStderrWriteErrorIsIgnored(t *testing.T) {
 	cmdRunner := goclitest.TestGoCmdRunner{
 		Responses: []goclitest.MockResponse{
 			gobinMockResponse(),
+			hostPlatformMockResponse(),
 			gobinariestest.GetModuleInfoMockResponse(gofumpt),
 			gobinariestest.GetLatestVersionMockResponse(gofumpt.Binary),
 			updateMockResponse(gofumpt.Binary, "", nil),
@@ -688,6 +711,7 @@ func gofumptUpgradeRunner() (*goclitest.TestGoCmdRunner, *atomic.Int32) {
 	return &goclitest.TestGoCmdRunner{
 		Responses: []goclitest.MockResponse{
 			gobinMockResponse(),
+			hostPlatformMockResponse(),
 			gobinariestest.GetModuleInfoMockResponse(gofumpt),
 			gobinariestest.GetLatestVersionMockResponse(gofumpt.Binary),
 			updateMockResponse(gofumpt.Binary, "", nil),
@@ -762,6 +786,7 @@ func TestJSONAttributesOutOfOrderInstalls(t *testing.T) {
 	var shfmtInstalled atomic.Bool
 	inner := &goclitest.TestGoCmdRunner{Responses: []goclitest.MockResponse{
 		gobinMockResponse(),
+		hostPlatformMockResponse(),
 		gobinariestest.GetModuleInfoMockResponse(gofumpt),
 		gobinariestest.GetLatestVersionMockResponse(gofumpt.Binary),
 		updateMockResponse(gofumpt.Binary, "installed gofumpt", nil),
@@ -816,6 +841,7 @@ func TestJSONDryRunNoInstalls(t *testing.T) {
 	cmdRunner := goclitest.TestGoCmdRunner{
 		Responses: []goclitest.MockResponse{
 			gobinMockResponse(),
+			hostPlatformMockResponse(),
 			gobinariestest.GetModuleInfoMockResponse(gofumpt),
 			gobinariestest.GetLatestVersionMockResponse(gofumpt.Binary),
 		},
@@ -882,6 +908,7 @@ func TestJSONWriteErrorJoined(t *testing.T) {
 	cmdRunner := goclitest.TestGoCmdRunner{
 		Responses: []goclitest.MockResponse{
 			gobinMockResponse(),
+			hostPlatformMockResponse(),
 			gobinariestest.GetModuleInfoMockResponse(gofumpt),
 			gobinariestest.GetLatestVersionMockResponse(gofumpt.Binary),
 			updateMockResponse(gofumpt.Binary, "", nil),
@@ -923,6 +950,7 @@ func threeBinaries() (gofumpt, shfmt, third gobinariestest.MockBinary, responses
 	}
 	responses = []goclitest.MockResponse{
 		gobinMockResponse(),
+		hostPlatformMockResponse(),
 		gobinariestest.GetModuleInfoMockResponse(gofumpt),
 		gobinariestest.GetLatestVersionMockResponse(gofumpt.Binary),
 		updateMockResponse(gofumpt.Binary, "", nil),
@@ -964,7 +992,7 @@ func TestParallelInstallsOverlapAndPrintInOrder(t *testing.T) {
 	_, _, third, responses := threeBinaries()
 	thirdStarted := make(chan struct{})
 	var once sync.Once
-	responses[3].WaitFor = thirdStarted // gofumpt install
+	responses[4].WaitFor = thirdStarted // gofumpt install
 	cmdRunner := goclitest.TestGoCmdRunner{
 		Responses: responses,
 		OnRun: func(args []string) {
@@ -1016,6 +1044,7 @@ func TestIntrospectionFailureExitCodes(t *testing.T) {
 	gofumpt := gobinariestest.GetGofumptMockBinary()
 	responses := []goclitest.MockResponse{
 		gobinMockResponse(),
+		hostPlatformMockResponse(),
 		gobinariestest.GetModuleInfoMockResponse(gofumpt),
 		gobinariestest.GetLatestVersionMockResponse(gofumpt.Binary),
 		scriptMockResponse(),
@@ -1063,6 +1092,7 @@ func TestInspectAndInstallErrorsAreJoined(t *testing.T) {
 	var output bytes.Buffer
 	cmdRunner := goclitest.TestGoCmdRunner{Responses: []goclitest.MockResponse{
 		gobinMockResponse(),
+		hostPlatformMockResponse(),
 		gobinariestest.GetModuleInfoMockResponse(gofumpt),
 		gobinariestest.GetLatestVersionMockResponse(gofumpt.Binary),
 		updateMockResponse(gofumpt.Binary, "boom", errors.New("exit status 1")),
@@ -1082,6 +1112,7 @@ func TestDuplicateBinaryNamesAreUpdatedOnce(t *testing.T) {
 	cmdRunner := goclitest.TestGoCmdRunner{
 		Responses: []goclitest.MockResponse{
 			gobinMockResponse(),
+			hostPlatformMockResponse(),
 			gobinariestest.GetModuleInfoMockResponse(gofumpt),
 			gobinariestest.GetLatestVersionMockResponse(gofumpt.Binary),
 			updateMockResponse(gofumpt.Binary, "", nil),
@@ -1189,6 +1220,7 @@ func TestInstallsWritingTheSameExecutableDoNotOverlap(t *testing.T) {
 		gobinariestest.GetLatestVersionMockResponse(upper.Binary),
 		updateMockResponse(upper.Binary, "", nil),
 		gobinMockResponse(),
+		hostPlatformMockResponse(),
 		gobinariestest.GetLatestVersionMockResponse(gofumpt.Binary),
 		gobinariestest.GetModuleInfoMockResponse(gofumpt),
 		gobinariestest.GetModuleInfoMockResponse(renamed),
@@ -1230,6 +1262,7 @@ func TestRequestedDirectoryFails(t *testing.T) {
 	var output bytes.Buffer
 	cmdRunner := goclitest.TestGoCmdRunner{Responses: []goclitest.MockResponse{
 		{Args: []string{"env", "GOBIN"}, Output: gobin},
+		hostPlatformMockResponse(),
 	}}
 	colorsFactory := colors.NewFactory(false)
 	options := Options{DryRun: true, Jobs: 4, BinariesToUpdate: []string{"subdir"}}
@@ -1238,6 +1271,63 @@ func TestRequestedDirectoryFails(t *testing.T) {
 
 	assert.EqualError(t, err, "could not inspect 1 binary(ies)")
 	assert.Contains(t, output.String(), "is not a regular file")
+}
+
+func TestCheckHostPlatform(t *testing.T) {
+	envErr := errors.New("exit status 2")
+	response := func(output string, err error) goclitest.MockResponse {
+		return goclitest.MockResponse{
+			Args:   []string{"env", "GOOS", "GOARCH", "GOHOSTOS", "GOHOSTARCH"},
+			Output: output,
+			Error:  err,
+		}
+	}
+	cases := []struct {
+		name     string
+		response goclitest.MockResponse
+		wantErr  string
+	}{
+		{
+			name:     "host match",
+			response: response("linux\namd64\nlinux\namd64\n", nil),
+		},
+		{
+			name:     "GOOS mismatch",
+			response: response("windows\namd64\nlinux\namd64\n", nil),
+			wantErr:  "GOOS/GOARCH is windows/amd64, but the host is linux/amd64; updating binaries for another platform is not supported",
+		},
+		{
+			name:     "GOARCH mismatch",
+			response: response("linux\n386\nlinux\namd64\n", nil),
+			wantErr:  "GOOS/GOARCH is linux/386, but the host is linux/amd64; updating binaries for another platform is not supported",
+		},
+		{
+			name:     "go env fails",
+			response: response("go: unknown GOARCH", envErr),
+			wantErr:  "could not run 'go env GOOS GOARCH GOHOSTOS GOHOSTARCH': exit status 2\ngo: unknown GOARCH",
+		},
+		{
+			name:     "go env fails silently",
+			response: response("", envErr),
+			wantErr:  "could not run 'go env GOOS GOARCH GOHOSTOS GOHOSTARCH': exit status 2",
+		},
+		{
+			name:     "unexpected output",
+			response: response("linux\namd64\nlinux\n", nil),
+			wantErr:  "unexpected 'go env GOOS GOARCH GOHOSTOS GOHOSTARCH' output: \"linux\\namd64\\nlinux\\n\"",
+		},
+	}
+
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			err := checkHostPlatform(&goclitest.TestGoCmdRunner{Responses: []goclitest.MockResponse{c.response}})
+			if c.wantErr != "" {
+				assert.EqualError(t, err, c.wantErr)
+				return
+			}
+			assert.NoError(t, err)
+		})
+	}
 }
 
 func TestResolveBinaryNamesDeduplicatesLiteralNames(t *testing.T) {

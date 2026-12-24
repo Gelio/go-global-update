@@ -130,6 +130,7 @@ func gofumptInstallRun(t *testing.T, installErr error) (*goclitest.TestGoCmdRunn
 	return &goclitest.TestGoCmdRunner{
 		Responses: []goclitest.MockResponse{
 			gobinMockResponse(),
+			hostPlatformMockResponse(),
 			gobinariestest.GetModuleInfoMockResponse(gofumpt),
 			gobinariestest.GetLatestVersionMockResponse(gofumpt.Binary),
 			updateMockResponse(gofumpt.Binary, "", installErr),
