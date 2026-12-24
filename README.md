@@ -138,6 +138,11 @@ go-global-update --force
 go-global-update --debug
 ```
 
+`go-global-update` updates binaries for the host platform only. If `GOOS` or
+`GOARCH` (from the environment or `go env -w`) differs from the host, it refuses
+to run, even with `--dry-run`, because `go install` would build for another
+platform instead of replacing the installed binaries.
+
 Options (from `go-global-update --help`):
 
 ```text

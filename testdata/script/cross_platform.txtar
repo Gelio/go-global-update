@@ -12,7 +12,8 @@ env GOBIN=
 [!windows] env GOOS=windows
 [windows] env GOOS=linux
 ! exec go-global-update
-stderr 'GOOS'
+stderr 'GOOS/GOARCH is (windows|linux)/.*, but the host is .*/.*; updating binaries for another platform is not supported'
+! stdout .
 exec go version -m $GOPATH/bin/hello$exe
 stdout 'mod\s+example.com/hello\s+v1.0.0\s'
 env GOOS=
@@ -21,7 +22,8 @@ env GOOS=
 env GOARCH=386
 [386] env GOARCH=amd64
 ! exec go-global-update --dry-run
-stderr 'GOARCH'
+stderr 'GOOS/GOARCH is .*/(386|amd64), but the host is .*/.*; updating binaries for another platform is not supported'
+! stdout .
 
 # With GOBIN set, a different GOARCH is refused as well.
 env GOARCH=
@@ -29,9 +31,23 @@ env GOBIN=$WORK/gobin
 env GOARCH=386
 [386] env GOARCH=amd64
 ! exec go-global-update
-stderr 'GOARCH'
+stderr 'GOOS/GOARCH is .*/(386|amd64), but the host is .*/.*; updating binaries for another platform is not supported'
+! stdout .
 exec go version -m $GOBIN/hello$exe
 stdout 'mod\s+example.com/hello\s+v1.0.0\s'
+
+# GOARCH set with go env -w is refused too.
+env GOARCH=
+env GOENV=$WORK/goenv
+[!386] exec go env -w GOARCH=386
+[386] exec go env -w GOARCH=amd64
+! exec go-global-update
+stderr 'GOOS/GOARCH is .*/(386|amd64), but the host is .*/.*; updating binaries for another platform is not supported'
+! stdout .
+exec go version -m $GOBIN/hello$exe
+stdout 'mod\s+example.com/hello\s+v1.0.0\s'
+exec go env -u GOARCH
+env GOENV=
 
 # Matching the host explicitly still updates.
 env GOARCH=
