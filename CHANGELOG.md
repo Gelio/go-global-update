@@ -19,7 +19,6 @@
 
 ### Bug Fixes
 
-* **deps:** bump golang.org/x/mod from 0.42.0 to 0.43.0 in the go group ([1b7d93f](https://github.com/Gelio/go-global-update/commit/1b7d93f01a2004afd5be273b0bb4e87aba2ea620))
 * **deps:** bump golang.org/x/mod from 0.42.0 to 0.43.0 in the go group ([bda9c34](https://github.com/Gelio/go-global-update/commit/bda9c3484b283a9ecbe4520f0ca2944d385326e5))
 * **deps:** bump golang.org/x/mod from 0.43.0 to 0.44.0 in the go group ([7d905c3](https://github.com/Gelio/go-global-update/commit/7d905c3f9ecf547b3c34dba1229625ca6e3e8cae))
 * exit 1 when a go command fails, and 130 on Ctrl-C ([fb8e02d](https://github.com/Gelio/go-global-update/commit/fb8e02d3418de79e2f06adde42d8f9e3ccd66987))
