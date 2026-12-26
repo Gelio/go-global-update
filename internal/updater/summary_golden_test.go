@@ -61,7 +61,7 @@ func renderSummaryMajor(
 	require.NoError(t, err)
 	var out bytes.Buffer
 	colorsFactory := colors.NewFactory(forceColors)
-	printer := newSummaryPrinter(outputFormat, &out, io.Discard, &colorsFactory, newerMajor, false)
+	printer := newSummaryPrinter(outputFormat, &out, io.Discard, &colorsFactory, newerMajor, false, false)
 	require.NoError(t, printer.print(results, true))
 
 	return out.Bytes()
@@ -116,7 +116,7 @@ func TestPrintBinariesSummary(t *testing.T) {
 func TestNameNotesGoToErrOut(t *testing.T) {
 	var out, errOut bytes.Buffer
 	colorsFactory := colors.NewFactory(false)
-	printer := newSummaryPrinter(mustParseOutputFormat(t, "name"), &out, &errOut, &colorsFactory, true, false)
+	printer := newSummaryPrinter(mustParseOutputFormat(t, "name"), &out, &errOut, &colorsFactory, true, false, false)
 
 	require.NoError(t, printer.print(summaryFixture(), true))
 

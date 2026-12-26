@@ -120,7 +120,7 @@ func UpdateBinaries(
 	// Non-Go files found in GOBIN (for example scripts) are skipped, but a
 	// binary named on the command line must be inspectable.
 	skipNotGo := len(options.BinariesToUpdate) == 0
-	err = newSummaryPrinter(options.Output, out, errOut, colorsFactory, checkMajor, options.DryRun).print(introspectionResults, skipNotGo)
+	err = newSummaryPrinter(options.Output, out, errOut, colorsFactory, checkMajor, options.DryRun, options.ForceReinstall).print(introspectionResults, skipNotGo)
 	if err != nil {
 		return err
 	}

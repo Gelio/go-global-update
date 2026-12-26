@@ -149,6 +149,7 @@ func newSummaryPrinter(
 	colorsFactory *colors.DecoratorFactory,
 	newerMajor bool,
 	dryRun bool,
+	force bool,
 ) summaryPrinter {
 	switch format.kind {
 	case outputName:
@@ -157,7 +158,7 @@ func newSummaryPrinter(
 		return &notesPrinter{errOut: errOut}
 	default:
 		wide := format.kind == outputWide
-		return &tablePrinter{out: out, colors: colorsFactory, wide: wide, newerMajor: wide && newerMajor, dryRun: dryRun}
+		return &tablePrinter{out: out, colors: colorsFactory, wide: wide, newerMajor: wide && newerMajor, dryRun: dryRun, force: force}
 	}
 }
 
@@ -171,6 +172,7 @@ type tablePrinter struct {
 	wide       bool
 	newerMajor bool
 	dryRun     bool
+	force      bool
 }
 
 func (p *tablePrinter) print(results []gobinaries.IntrospectionResult, skipNotGo bool) error {
@@ -195,23 +197,22 @@ func (p *tablePrinter) print(results []gobinaries.IntrospectionResult, skipNotGo
 		binary := result.Binary
 		var latestVersionInfo string
 		// A renamed copy is not updated: go install writes the executable name
-		// derived from the package path, so the row must not promise an upgrade.
+		// derived from the package path, so the row must not promise an upgrade,
+		// and a forced reinstall must not look like an ordinary up-to-date row.
 		// The plan decides, so that a binary skipped for another reason keeps
 		// that reason's status text.
-		renamedCopy := planUpdate(binary, false).skipReason == SkipRenamed
+		renamedCopy := planUpdate(binary, p.force).skipReason == SkipRenamed
 		if renamedCopy && p.dryRun {
 			notes = append(notes, renamedCopyNote(binary))
 		}
-		switch binary.UpgradeStatus() {
-		case gobinaries.StatusCanUpgrade:
-			if renamedCopy {
-				latestVersionInfo = p.colors.NewDecorator(color.FgYellow)("skipped (renamed copy)")
-			} else {
-				latestVersionInfo = fmt.Sprintf("can upgrade to %s", p.colors.NewDecorator(color.FgGreen)(binary.LatestVersion))
-			}
-		case gobinaries.StatusUpToDate:
+		switch {
+		case renamedCopy:
+			latestVersionInfo = p.colors.NewDecorator(color.FgYellow)("skipped (renamed copy)")
+		case binary.UpgradeStatus() == gobinaries.StatusCanUpgrade:
+			latestVersionInfo = fmt.Sprintf("can upgrade to %s", p.colors.NewDecorator(color.FgGreen)(binary.LatestVersion))
+		case binary.UpgradeStatus() == gobinaries.StatusUpToDate:
 			latestVersionInfo = "up-to-date"
-		case gobinaries.StatusAhead:
+		case binary.UpgradeStatus() == gobinaries.StatusAhead:
 			latestVersionInfo = fmt.Sprintf("newer than latest %s", binary.LatestVersion)
 		default:
 			latestVersionInfo = p.colors.NewDecorator(color.FgYellow)("cannot upgrade")

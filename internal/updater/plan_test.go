@@ -79,7 +79,7 @@ func TestPlanUpdateSkipsRenamedCopies(t *testing.T) {
 	binary := func(name, pathURL string) gobinaries.GoBinary {
 		return gobinaries.GoBinary{
 			Name:          name,
-			Path:          filepath.Join("/home/test/go/bin", name),
+			Path:          filepath.Join("/home/test/go/bin", name+executableSuffix),
 			PathURL:       pathURL,
 			ModuleURL:     pathURL,
 			Version:       "v1.0.0",
@@ -134,5 +134,22 @@ func TestPlanUpdateSkipsRenamedCopies(t *testing.T) {
 	t.Run("a case-only rename is skipped", func(t *testing.T) {
 		caseOnly := binary("TOOL", "example.com/tool")
 		assert.Equal(t, skip(SkipRenamed), planUpdate(caseOnly, false))
+	})
+
+	// The platform suffix is part of the executable name, so a Windows binary
+	// whose file name carries it is the default name, and one without it is a
+	// renamed copy. The fixtures above are built with the suffix, which is empty
+	// on the platforms the package's tests normally run on.
+	t.Run("the platform suffix is part of the name", func(t *testing.T) {
+		saved := executableSuffix
+		executableSuffix = ".exe"
+		t.Cleanup(func() { executableSuffix = saved })
+
+		withSuffix := binary("tool", "example.com/tool")
+		assert.Equal(t, upgrade, planUpdate(withSuffix, false))
+
+		withoutSuffix := binary("tool", "example.com/tool")
+		withoutSuffix.Path = filepath.Join("/home/test/go/bin", "tool")
+		assert.Equal(t, skip(SkipRenamed), planUpdate(withoutSuffix, false))
 	})
 }

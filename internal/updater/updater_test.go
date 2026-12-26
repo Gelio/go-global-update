@@ -26,6 +26,18 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
+// TestMain clears the executable suffix for the package's tests: the fixtures
+// name their binaries without it, so a package derives the bare name too. The
+// rule that a name must carry the platform suffix has its own tests in
+// plan_test.go.
+func TestMain(m *testing.M) {
+	saved := executableSuffix
+	executableSuffix = ""
+	code := m.Run()
+	executableSuffix = saved
+	os.Exit(code)
+}
+
 func updateMockResponse(binary gobinaries.GoBinary, output string, err error) goclitest.MockResponse {
 	return goclitest.MockResponse{
 		Args:   []string{"install", binary.PathURL + "@" + binary.LatestVersion},
