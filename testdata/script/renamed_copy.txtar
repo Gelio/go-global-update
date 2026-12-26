@@ -1,0 +1,33 @@
+# A renamed copy of a binary is not updated by go install, which writes the
+# default name, so the copy is skipped with a hint instead of reporting a
+# successful upgrade.
+exec go install example.com/hello@v1.0.0
+cp $GOBIN/hello$exe $GOBIN/hello-old$exe
+rm $GOBIN/hello$exe
+
+# A dry run shows the copy as skipped, not as upgradable, and says why.
+exec go-global-update -n
+stdout 'hello-old(\.exe)?\s+v1\.0\.0\s+skipped \(renamed copy\)'
+stdout 'Skipping hello-old(\.exe)?: go install writes hello(\.exe)?, not hello-old(\.exe)?\. Rename it to hello(\.exe)? to update it with go install\.'
+! exists $GOBIN/hello$exe
+
+# A name that differs only in case is conservatively skipped too: two names can
+# share a file without naming the same directory entry.
+cp $GOBIN/hello-old$exe $GOBIN/HELLO$exe
+exec go-global-update -n
+stdout 'HELLO(\.exe)?\s+v1\.0\.0\s+skipped \(renamed copy\)'
+rm $GOBIN/HELLO$exe
+
+exec go-global-update
+stdout 'Skipping hello-old(\.exe)?: go install writes hello(\.exe)?, not hello-old(\.exe)?'
+stdout 'Rename it to hello(\.exe)? to update it with go install'
+! exists $GOBIN/hello$exe
+exec go version -m $GOBIN/hello-old$exe
+stdout 'mod\texample\.com/hello\tv1\.0\.0'
+
+# A binary that keeps the default name is still upgraded.
+exec go install example.com/hello@v1.0.0
+exec go-global-update
+stdout 'Upgrading hello to v1\.1\.0 \.\.\. ✅'
+exec go version -m $GOBIN/hello$exe
+stdout 'mod\texample\.com/hello\tv1\.1\.0'
