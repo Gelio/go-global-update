@@ -28,6 +28,6 @@ stdout 'mod\texample\.com/hello\tv1\.0\.0'
 # A binary that keeps the default name is still upgraded.
 exec go install example.com/hello@v1.0.0
 exec go-global-update
-stdout 'Upgrading hello to v1\.1\.0 \.\.\. ✅'
+stdout 'Upgrading hello(\.exe)? to v1\.1\.0 \.\.\. ✅'
 exec go version -m $GOBIN/hello$exe
 stdout 'mod\texample\.com/hello\tv1\.1\.0'
