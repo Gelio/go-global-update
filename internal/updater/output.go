@@ -148,6 +148,7 @@ func newSummaryPrinter(
 	out, errOut io.Writer,
 	colorsFactory *colors.DecoratorFactory,
 	newerMajor bool,
+	dryRun bool,
 ) summaryPrinter {
 	switch format.kind {
 	case outputName:
@@ -156,18 +157,20 @@ func newSummaryPrinter(
 		return &notesPrinter{errOut: errOut}
 	default:
 		wide := format.kind == outputWide
-		return &tablePrinter{out: out, colors: colorsFactory, wide: wide, newerMajor: wide && newerMajor}
+		return &tablePrinter{out: out, colors: colorsFactory, wide: wide, newerMajor: wide && newerMajor, dryRun: dryRun}
 	}
 }
 
 // tablePrinter prints the table, followed by notes about skipped binaries and
 // inspection errors. wide adds the Module column, and newerMajor the Newer
-// major column.
+// major column. dryRun adds the notes that explain what a real run would skip,
+// because the install log that prints them does not run.
 type tablePrinter struct {
 	out        io.Writer
 	colors     *colors.DecoratorFactory
 	wide       bool
 	newerMajor bool
+	dryRun     bool
 }
 
 func (p *tablePrinter) print(results []gobinaries.IntrospectionResult, skipNotGo bool) error {
@@ -191,9 +194,21 @@ func (p *tablePrinter) print(results []gobinaries.IntrospectionResult, skipNotGo
 
 		binary := result.Binary
 		var latestVersionInfo string
+		// A renamed copy is not updated: go install writes the executable name
+		// derived from the package path, so the row must not promise an upgrade.
+		// The plan decides, so that a binary skipped for another reason keeps
+		// that reason's status text.
+		renamedCopy := planUpdate(binary, false).skipReason == SkipRenamed
+		if renamedCopy && p.dryRun {
+			notes = append(notes, renamedCopyNote(binary))
+		}
 		switch binary.UpgradeStatus() {
 		case gobinaries.StatusCanUpgrade:
-			latestVersionInfo = fmt.Sprintf("can upgrade to %s", p.colors.NewDecorator(color.FgGreen)(binary.LatestVersion))
+			if renamedCopy {
+				latestVersionInfo = p.colors.NewDecorator(color.FgYellow)("skipped (renamed copy)")
+			} else {
+				latestVersionInfo = fmt.Sprintf("can upgrade to %s", p.colors.NewDecorator(color.FgGreen)(binary.LatestVersion))
+			}
 		case gobinaries.StatusUpToDate:
 			latestVersionInfo = "up-to-date"
 		case gobinaries.StatusAhead:
@@ -335,6 +350,17 @@ func renderTemplate(out io.Writer, tmpl *template.Template, report *Report) erro
 	}
 
 	return writeOutput(out, buf.Bytes())
+}
+
+// renamedCopyNote explains a renamed copy that go install would not update. A
+// real run prints the same explanation from the install log, so the summary
+// prints it only for a dry run.
+func renamedCopyNote(binary gobinaries.GoBinary) string {
+	defaultName := gobinaries.ExecutableName(binary.PathURL) + executableSuffix
+	return fmt.Sprintf(
+		"Skipping %s: go install writes %s, not %s. Rename it to %s to update it with go install.",
+		binary.Name, defaultName, binary.Name, defaultName,
+	)
 }
 
 // inspectionNote returns the note printed instead of a row for a binary that

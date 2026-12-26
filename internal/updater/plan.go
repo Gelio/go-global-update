@@ -1,6 +1,10 @@
 package updater
 
-import "github.com/Gelio/go-global-update/internal/gobinaries"
+import (
+	"path/filepath"
+
+	"github.com/Gelio/go-global-update/internal/gobinaries"
+)
 
 // Action is what the updater does with an inspected binary, or with --dry-run
 // would do.
@@ -32,6 +36,9 @@ const (
 	// SkipUnknownLatestVersion: --force cannot reinstall a binary whose latest
 	// version is unknown.
 	SkipUnknownLatestVersion SkipReason = "unknown-latest-version"
+	// SkipRenamed: the binary is a renamed copy of the package's executable,
+	// so go install would write the default name instead of updating it.
+	SkipRenamed SkipReason = "renamed"
 )
 
 type plannedUpdate struct {
@@ -45,10 +52,32 @@ type plannedUpdate struct {
 // planUpdate decides what to do with an inspected binary.
 func planUpdate(b gobinaries.GoBinary, force bool) plannedUpdate {
 	plan := planUnrestrictedUpdate(b, force)
-	if b.PinnedDestination && (plan.action == ActionUpgrade || plan.action == ActionReinstall) {
+	if plan.action != ActionUpgrade && plan.action != ActionReinstall {
+		return plan
+	}
+	if b.PinnedDestination {
 		return plannedUpdate{action: ActionSkip, skipReason: SkipPinnedDestination}
 	}
+	if isRenamedCopy(b) {
+		return plannedUpdate{action: ActionSkip, skipReason: SkipRenamed}
+	}
 	return plan
+}
+
+// isRenamedCopy reports whether go install would write a file other than the
+// binary's own, because the binary's file name is not the executable name
+// derived from its package path. The comparison is exact, including the
+// executable suffix, so a name that differs only in case is conservatively
+// treated as renamed: on a case-insensitive volume it may name the same
+// directory entry, but a hard link shows that two names can share a file
+// without naming the same entry, and an install replaces one entry. A binary
+// whose file name or package path is unknown is not treated as renamed.
+func isRenamedCopy(b gobinaries.GoBinary) bool {
+	if b.Path == "" || b.PathURL == "" {
+		return false
+	}
+	defaultName := gobinaries.ExecutableName(b.PathURL) + executableSuffix
+	return filepath.Base(b.Path) != defaultName
 }
 
 func planUnrestrictedUpdate(b gobinaries.GoBinary, force bool) plannedUpdate {

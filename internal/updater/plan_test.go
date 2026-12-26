@@ -1,6 +1,7 @@
 package updater
 
 import (
+	"path/filepath"
 	"testing"
 
 	"github.com/Gelio/go-global-update/internal/gobinaries"
@@ -70,4 +71,68 @@ func TestPlanPinnedDestination(t *testing.T) {
 	assert.Equal(t, plannedUpdate{action: ActionSkip, skipReason: SkipPinnedDestination}, planUpdate(b, false))
 	b.LatestVersion = b.Version
 	assert.Equal(t, plannedUpdate{action: ActionSkip, skipReason: SkipPinnedDestination}, planUpdate(b, true))
+}
+
+// A renamed copy of a binary is skipped: go install writes the executable name
+// derived from the package path, so it would not update the copy.
+func TestPlanUpdateSkipsRenamedCopies(t *testing.T) {
+	binary := func(name, pathURL string) gobinaries.GoBinary {
+		return gobinaries.GoBinary{
+			Name:          name,
+			Path:          filepath.Join("/home/test/go/bin", name),
+			PathURL:       pathURL,
+			ModuleURL:     pathURL,
+			Version:       "v1.0.0",
+			LatestVersion: "v1.1.0",
+		}
+	}
+	upgrade := plannedUpdate{action: ActionUpgrade, targetVersion: "v1.1.0"}
+	skip := func(reason SkipReason) plannedUpdate {
+		return plannedUpdate{action: ActionSkip, skipReason: reason}
+	}
+
+	cases := []struct {
+		name   string
+		binary gobinaries.GoBinary
+		force  bool
+		want   plannedUpdate
+	}{
+		{"default name", binary("tool", "example.com/tool"), false, upgrade},
+		{"default name, force", binary("tool", "example.com/tool"), true, upgrade},
+		{"renamed copy", binary("tool-old", "example.com/tool"), false, skip(SkipRenamed)},
+		{"renamed copy, force", binary("tool-old", "example.com/tool"), true, skip(SkipRenamed)},
+		{"renamed copy of a command", binary("fmt", "mvdan.cc/gofumpt/cmd/gofumpt"), false, skip(SkipRenamed)},
+		{"name differs only in case, no such file", binary("TOOL", "example.com/tool"), false, skip(SkipRenamed)},
+		{"unknown package path", binary("tool-old", ""), false, upgrade},
+		{
+			"unknown file path",
+			gobinaries.GoBinary{Name: "tool-old", PathURL: "example.com/tool", Version: "v1.0.0", LatestVersion: "v1.1.0"},
+			false, upgrade,
+		},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			assert.Equal(t, c.want, planUpdate(c.binary, c.force))
+		})
+	}
+
+	t.Run("up-to-date renamed copy needs no skip", func(t *testing.T) {
+		upToDate := binary("tool-old", "example.com/tool")
+		upToDate.Version = "v1.1.0"
+		assert.Equal(t, plannedUpdate{action: ActionNone}, planUpdate(upToDate, false))
+	})
+
+	t.Run("a pinned destination is reported before the renamed copy", func(t *testing.T) {
+		pinned := binary("tool-old", "example.com/tool")
+		pinned.PinnedDestination = true
+		assert.Equal(t, skip(SkipPinnedDestination), planUpdate(pinned, false))
+	})
+
+	// A name that differs only in case is conservatively skipped: two names can
+	// share a file without naming the same directory entry (a hard link), and
+	// an install replaces one entry.
+	t.Run("a case-only rename is skipped", func(t *testing.T) {
+		caseOnly := binary("TOOL", "example.com/tool")
+		assert.Equal(t, skip(SkipRenamed), planUpdate(caseOnly, false))
+	})
 }
