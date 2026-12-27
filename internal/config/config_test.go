@@ -229,17 +229,55 @@ func TestLoadDanglingSymlink(t *testing.T) {
 	if err := os.Symlink(link, chain); err != nil {
 		t.Fatal(err)
 	}
-	for _, path := range []string{link, chain, filepath.Join(link, "config.json")} {
+	for _, path := range []string{link, chain} {
 		_, err := Load(path)
 		if err == nil || !strings.Contains(err.Error(), "config path is a symlink to a missing file") || !strings.Contains(err.Error(), path) {
 			t.Fatalf("Load(%q): %v", path, err)
 		}
 	}
 
-	// A missing file outside any symlink is still an empty config.
-	cfg, err := Load(filepath.Join(dir, "missing", "config.json"))
+	// A dangling symlink to a directory is reported by name, also when a ".."
+	// after it would hide it from a cleaned path.
+	danglingDir := filepath.Join(dir, "configdir")
+	if err := os.Symlink("missingdir", danglingDir); err != nil {
+		t.Fatal(err)
+	}
+	for _, path := range []string{
+		filepath.Join(danglingDir, "config.json"),
+		danglingDir + string(filepath.Separator) + ".." + string(filepath.Separator) + "other.json",
+	} {
+		_, err := Load(path)
+		if err == nil || !strings.Contains(err.Error(), danglingDir+" is a symlink to a missing file") {
+			t.Fatalf("Load(%q): %v", path, err)
+		}
+	}
+
+	// A missing config in a symlinked directory that exists is empty.
+	realDir := filepath.Join(dir, "real")
+	if err := os.Mkdir(realDir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	linkedDir := filepath.Join(dir, "linked")
+	if err := os.Symlink("real", linkedDir); err != nil {
+		t.Fatal(err)
+	}
+	cfg, err := Load(filepath.Join(linkedDir, "config.json"))
 	if err != nil || cfg.Version != 1 || len(cfg.Pins) != 0 {
-		t.Fatalf("Load(missing): %+v %v", cfg, err)
+		t.Fatalf("Load(linked): %+v %v", cfg, err)
+	}
+}
+
+// A config whose directories do not exist yet is empty.
+func TestLoadMissing(t *testing.T) {
+	dir := t.TempDir()
+	for _, path := range []string{
+		filepath.Join(dir, "config.json"),
+		filepath.Join(dir, "missing", "nested", "config.json"),
+	} {
+		cfg, err := Load(path)
+		if err != nil || cfg.Version != 1 || len(cfg.Pins) != 0 {
+			t.Fatalf("Load(%q): %+v %v", path, cfg, err)
+		}
 	}
 }
 
@@ -258,11 +296,15 @@ func TestSaveDanglingSymlink(t *testing.T) {
 	if err := os.Symlink(link, chain); err != nil {
 		t.Fatal(err)
 	}
-	for _, path := range []string{link, chain, filepath.Join(link, "config.json")} {
+	for _, path := range []string{link, chain} {
 		err := cfg.Save(path)
 		if err == nil || !strings.Contains(err.Error(), "config path is a symlink to a missing file") || !strings.Contains(err.Error(), path) {
 			t.Fatalf("Save(%q): %v", path, err)
 		}
+	}
+	nested := filepath.Join(link, "config.json")
+	if err := cfg.Save(nested); err == nil || !strings.Contains(err.Error(), link+" is a symlink to a missing file") {
+		t.Fatalf("Save(%q): %v", nested, err)
 	}
 	if _, err := os.Stat(target); !os.IsNotExist(err) {
 		t.Fatalf("unexpected target: %v", err)
