@@ -1,5 +1,20 @@
 # Changelog
 
+## [0.5.0](https://github.com/Gelio/go-global-update/compare/v0.4.1...v0.5.0) (2026-12-27)
+
+
+### Features
+
+* complete binary names and flags in bash, zsh, fish and pwsh ([9eaf2e8](https://github.com/Gelio/go-global-update/commit/9eaf2e843ce252aae8f819359be4e27983793a88))
+
+
+### Bug Fixes
+
+* complete the first word in zsh ([90f17e6](https://github.com/Gelio/go-global-update/commit/90f17e67b58a116901546bb6bedfd85066e41616))
+* complete the word under the cursor in zsh ([c2847b2](https://github.com/Gelio/go-global-update/commit/c2847b27e36d8e59514b4fac59a2892dfd62155c))
+* keep the bash script working on Windows and macOS ([9bed2c9](https://github.com/Gelio/go-global-update/commit/9bed2c92d6ae7ca50b2c2b4cdc312142221b589c))
+* pass the completion flag first from every shell ([b3bfd37](https://github.com/Gelio/go-global-update/commit/b3bfd379c3b9a8924480919ad800cd1a160cbe5d))
+
 ## [0.4.1](https://github.com/Gelio/go-global-update/compare/v0.4.0...v0.4.1) (2026-12-27)
 
 
