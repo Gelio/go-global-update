@@ -135,6 +135,13 @@ exec bash -c 'COMP_WORDS=(go-global-update --config = $WORK/other.json unpin "")
 ! stdout .
 exec bash -c 'COMP_WORDS=(go-global-update unpin ""); '$COMPLETE
 stdout '^greet$'
+exec bash -c 'COMP_WORDS=(go-global-update --output = go-template = "''{{.name}}''" --d); '$COMPLETE
+stdout '^--debug$'
+cp config.json 'my pins.json'
+exec bash -c 'COMP_WORDS=(go-global-update --config "\"$PWD/my pins.json\"" unpin ""); '$COMPLETE
+stdout '^greet$'
+exec bash -c 'COMP_WORDS=(go-global-update --config "$PWD/my\\ pins.json" unpin ""); '$COMPLETE
+stdout '^greet$'
 exec bash -c 'COMP_WORDS=(go-global-update "#" x ""); '$COMPLETE
 exec bash -c 'COMP_WORDS=(go-global-update unpin greet "#" x ""); '$COMPLETE
 exec go-global-update pins
