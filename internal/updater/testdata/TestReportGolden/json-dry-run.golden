@@ -37,8 +37,8 @@
       "status": "can-upgrade",
       "builtFromSource": false,
       "buildTags": [],
-      "action": "upgrade",
-      "skipReason": "",
+      "action": "skip",
+      "skipReason": "renamed",
       "problems": [],
       "install": null,
       "newerMajor": {

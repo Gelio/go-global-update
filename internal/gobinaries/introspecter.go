@@ -49,8 +49,11 @@ func (i *Introspecter) Introspect(binaryName string) (GoBinary, error) {
 	}
 	query := "latest"
 	// Pins are for the binaries in GOBIN itself, not in its subdirectories.
-	inGOBIN := filepath.Clean(binaryName) == filepath.Base(binaryName)
-	if _, pin, ok := config.FindPin(i.Pins, binaryName); ok && inGOBIN {
+	// A name such as ../bin/tool that leads back into GOBIN is matched by its
+	// file name.
+	inGOBIN := !goBinary.InSubdirectory
+	fileName := filepath.Base(goBinary.Path)
+	if _, pin, ok := config.FindPin(i.Pins, fileName); ok && inGOBIN {
 		if pin.Module == goBinary.PathURL {
 			goBinary.Pin = &pin
 			query = pin.Version
@@ -62,7 +65,7 @@ func (i *Introspecter) Introspect(binaryName string) (GoBinary, error) {
 	// renamed copy, or one in a subdirectory, overwrites another binary. With a pin on either of them,
 	// that could move the other one to the wrong version.
 	destination := ExecutableName(goBinary.PathURL)
-	isDestination := inGOBIN && config.EqualNames(destination, binaryName)
+	isDestination := inGOBIN && config.EqualNames(destination, fileName)
 	if _, _, ok := config.FindPin(i.Pins, destination); !isDestination && (ok || goBinary.Pin != nil) {
 		goBinary.PinnedDestination = true
 	}
@@ -98,13 +101,14 @@ func (i *Introspecter) InspectInstalled(binaryName string) (GoBinary, error) {
 	}
 
 	goBinary := GoBinary{
-		ModuleURL: moduleInfo.moduleURL,
-		PathURL:   moduleInfo.pathURL,
-		Version:   moduleInfo.version,
-		Name:      binaryName,
-		Path:      binaryPath,
-		VCS:       moduleInfo.vcs,
-		BuildTags: moduleInfo.buildTags,
+		ModuleURL:      moduleInfo.moduleURL,
+		PathURL:        moduleInfo.pathURL,
+		Version:        moduleInfo.version,
+		Name:           binaryName,
+		Path:           binaryPath,
+		VCS:            moduleInfo.vcs,
+		BuildTags:      moduleInfo.buildTags,
+		InSubdirectory: !sameDirectory(filepath.Dir(binaryPath), i.gobin),
 	}
 
 	return goBinary, nil
@@ -232,4 +236,24 @@ func findBuildSetting(output, key string) string {
 	}
 
 	return ""
+}
+
+// sameDirectory reports whether two paths name the same directory. Join
+// cleans a path, so a name such as ../bin/tool that leads back into GOBIN
+// compares equal, and a symlink to GOBIN is the same directory too.
+func sameDirectory(a, b string) bool {
+	// go install cleans GOBIN lexically too, so b is compared cleaned.
+	b = filepath.Clean(b)
+	if a == b {
+		return true
+	}
+	infoA, err := os.Stat(a)
+	if err != nil {
+		return false
+	}
+	infoB, err := os.Stat(b)
+	if err != nil {
+		return false
+	}
+	return os.SameFile(infoA, infoB)
 }

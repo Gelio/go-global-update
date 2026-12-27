@@ -1,6 +1,6 @@
 /home/test/go/bin dry-run=false
 gofumpt	mvdan.cc/gofumpt	up-to-date	reinstall succeeded=true major=none
-gofumpt-old	mvdan.cc/gofumpt	can-upgrade	upgrade succeeded=true major=none
+gofumpt-old	mvdan.cc/gofumpt	can-upgrade	skip (renamed) major=none
 shfmt	mvdan.cc/sh/v3/cmd/shfmt	can-upgrade	upgrade succeeded=true major=available:v4.0.0
 gopls	golang.org/x/tools/gopls	ahead	skip (newer-than-latest) major=none
 odd	example.com/odd	unknown	skip (unknown-latest-version) major=unknown

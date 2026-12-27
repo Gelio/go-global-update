@@ -52,10 +52,12 @@ Upgrading shfmt to v3.15.0 ... ✅
 - `--dry-run` shows the available versions without installing anything
 - Runs version checks and installs in parallel (`--jobs`/`-j`)
 - Keeps the build tags a binary was installed with
+- Skips renamed copies of binaries (`tool-old` next to `tool`), which
+  `go install` cannot update without overwriting the default name
 - Without pins, never downgrades: binaries newer than the latest release
-  (pre-releases, pseudo-versions) are left alone, even with `--force`\*
+  (pre-releases, pseudo-versions) are left alone, even with `--force`
 - Skips binaries built from source (`go build` or `go install` in a cloned
-  repository, reported as E001), so local changes are not overwritten\*
+  repository, reported as E001), so local changes are not overwritten
 - Explains common failures with an error code and a fix (see
   [Troubleshooting](#troubleshooting))
 - Shows each binary's module path (`-o wide`), or prints a JSON report, the
@@ -67,12 +69,6 @@ Upgrading shfmt to v3.15.0 ... ✅
 - Updates itself along with the other binaries
 - Completes binary names, flags and `-o` values in bash, zsh, fish and
   PowerShell (see [Shell completion](#shell-completion))
-
-> [!WARNING]
->
-> \*A renamed binary is updated under its package's default name, which can
-> overwrite another binary with that name
-> ([#45](https://github.com/Gelio/go-global-update/issues/45)).
 
 ## Requirements
 
@@ -215,8 +211,8 @@ The keys are binary names (without `.exe` on Windows). Names are matched
 case-insensitively on Windows and exactly on other platforms. The module field
 records the installed package path. If that path changes, the update warns and
 ignores the pin for that binary. `go install` names a binary after its package,
-so a renamed copy cannot be pinned, and updating it is skipped when the binary
-it would overwrite is pinned. Pins for absent binaries remain listed by `pins`.
+so a renamed copy cannot be pinned, and updating it is always skipped. Pins for
+absent binaries remain listed by `pins`.
 
 The table and wide output show `pinned (v1)` when the selected version is
 installed, or `can upgrade to v1.64.8 (pinned v1)` when a newer version is
@@ -349,28 +345,27 @@ and three arrays, which are never `null` and follow the input order:
 Each binary has these fields. `name` to `builtFromSource` describe the binary as
 it was inspected, before any install.
 
-| Field             | Type           | Meaning                                                                                                                                                                                                                                                               |
-| ----------------- | -------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `name`            | string         | The argument as given, or the file name in `GOBIN` (`hello.exe` on Windows)                                                                                                                                                                                           |
-| `path`            | string         | The binary's path                                                                                                                                                                                                                                                     |
-| `package`         | string         | The package it was built from (`path` in `go version -m`); `command-line-arguments` when built from files with `go build main.go`                                                                                                                                     |
-| `module`          | string         | Its module (`mod` in `go version -m`), `""` when there is none                                                                                                                                                                                                        |
-| `version`         | string         | The installed version, `(devel)` when it is unknown                                                                                                                                                                                                                   |
-| `latestVersion`   | string         | The module's latest version within an applicable pin; `""` when it was not looked up (no module, `command-line-arguments`, or a failed lookup for a build from source). It may not be a semantic version                                                              |
-| `status`          | string         | The version comparison: `up-to-date`, `can-upgrade`, `ahead` (newer than the latest version) or `unknown` (the latest version is empty or not a semantic version)                                                                                                     |
-| `builtFromSource` | bool           | Built with `go build`, or with `go install` in a cloned repository                                                                                                                                                                                                    |
-| `buildTags`       | string[]       | The build tags the binary was built with                                                                                                                                                                                                                              |
-| `action`          | string         | What the run does, or with `--dry-run` would do: `none`, `upgrade`, `reinstall` (`--force`) or `skip`                                                                                                                                                                 |
-| `skipReason`      | string         | `""` unless `action` is `skip`: `built-from-source`, `newer-than-latest` (`--force` would downgrade it), `unknown-latest-version` (`--force` cannot reinstall it), or `pinned-destination` (a renamed copy would overwrite another binary, and one of them is pinned) |
-| `problems`        | object[]       | Known problems, `{code, url, hint}` (`hint` may be `""`): E001 for a binary skipped as built from source, and E002 to E005 found in the output of a failed install                                                                                                    |
-| `install`         | object or null | The `go install` that ran: `null` with `--dry-run`, and when `action` is `none` or `skip`                                                                                                                                                                             |
-| `pin`             | object or null | The applied version pin, with `version` and optional `note`                                                                                                                                                                                                           |
-| `newerMajor`      | object or null | The latest newer major version of the module (see [Newer major versions](#newer-major-versions)): `null` with `--no-major-check`, and when it is not checked                                                                                                          |
+| Field             | Type           | Meaning                                                                                                                                                                                                                                                                                                                                                                  |
+| ----------------- | -------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `name`            | string         | The argument as given, or the file name in `GOBIN` (`hello.exe` on Windows)                                                                                                                                                                                                                                                                                              |
+| `path`            | string         | The binary's path                                                                                                                                                                                                                                                                                                                                                        |
+| `package`         | string         | The package it was built from (`path` in `go version -m`); `command-line-arguments` when built from files with `go build main.go`                                                                                                                                                                                                                                        |
+| `module`          | string         | Its module (`mod` in `go version -m`), `""` when there is none                                                                                                                                                                                                                                                                                                           |
+| `version`         | string         | The installed version, `(devel)` when it is unknown                                                                                                                                                                                                                                                                                                                      |
+| `latestVersion`   | string         | The module's latest version within an applicable pin; `""` when it was not looked up (no module, `command-line-arguments`, or a failed lookup for a build from source). It may not be a semantic version                                                                                                                                                                 |
+| `status`          | string         | The version comparison: `up-to-date`, `can-upgrade`, `ahead` (newer than the latest version) or `unknown` (the latest version is empty or not a semantic version)                                                                                                                                                                                                        |
+| `builtFromSource` | bool           | Built with `go build`, or with `go install` in a cloned repository                                                                                                                                                                                                                                                                                                       |
+| `buildTags`       | string[]       | The build tags the binary was built with                                                                                                                                                                                                                                                                                                                                 |
+| `action`          | string         | What the run does, or with `--dry-run` would do: `none`, `upgrade`, `reinstall` (`--force`) or `skip`                                                                                                                                                                                                                                                                    |
+| `skipReason`      | string         | `""` unless `action` is `skip`: `built-from-source`, `newer-than-latest` (`--force` would downgrade it), `unknown-latest-version` (`--force` cannot reinstall it), `pinned-destination` (a renamed copy would overwrite another binary, and one of them is pinned), or `renamed` (a renamed copy, or one in a subdirectory of `GOBIN`, which `go install` cannot update) |
+| `problems`        | object[]       | Known problems, `{code, url, hint}` (`hint` may be `""`): E001 for a binary skipped as built from source, and E002 to E005 found in the output of a failed install                                                                                                                                                                                                       |
+| `install`         | object or null | The `go install` that ran: `null` with `--dry-run`, and when `action` is `none` or `skip`                                                                                                                                                                                                                                                                                |
+| `pin`             | object or null | The applied version pin, with `version` and optional `note`                                                                                                                                                                                                                                                                                                              |
+| `newerMajor`      | object or null | The latest newer major version of the module (see [Newer major versions](#newer-major-versions)): `null` with `--no-major-check`, and when it is not checked                                                                                                                                                                                                             |
 
 `install` has these fields:
 
-- `executable`: the file `go install` writes. It differs from `name` for a
-  renamed copy of a binary
+- `executable`: the file `go install` writes
 - `targetVersion`: the version selected by the version check before installation
 - `succeeded`: whether `go install` exited with status 0
 - `error`: the error, `""` on success

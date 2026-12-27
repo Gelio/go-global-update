@@ -15,4 +15,4 @@ stdout 'could not introspect binary  --force : '
 # Such names are valid outside Windows.
 [!windows] cp $GOBIN/hello$exe $GOBIN/' --force '
 [!windows] exec go-global-update -n ' --force '
-[!windows] stdout '^ --force \s+v1.0.0\s+can upgrade to v1.1.0'
+[!windows] stdout '^ --force \s+v1.0.0\s+skipped \(renamed copy\)'

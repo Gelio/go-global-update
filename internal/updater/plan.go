@@ -1,6 +1,13 @@
 package updater
 
-import "github.com/Gelio/go-global-update/internal/gobinaries"
+import (
+	"fmt"
+	"os"
+	"path/filepath"
+	"strings"
+
+	"github.com/Gelio/go-global-update/internal/gobinaries"
+)
 
 // Action is what the updater does with an inspected binary, or with --dry-run
 // would do.
@@ -32,6 +39,9 @@ const (
 	// SkipUnknownLatestVersion: --force cannot reinstall a binary whose latest
 	// version is unknown.
 	SkipUnknownLatestVersion SkipReason = "unknown-latest-version"
+	// SkipRenamed: the binary is a renamed copy of the package's executable,
+	// so go install would write the default name instead of updating it.
+	SkipRenamed SkipReason = "renamed"
 )
 
 type plannedUpdate struct {
@@ -45,10 +55,79 @@ type plannedUpdate struct {
 // planUpdate decides what to do with an inspected binary.
 func planUpdate(b gobinaries.GoBinary, force bool) plannedUpdate {
 	plan := planUnrestrictedUpdate(b, force)
-	if b.PinnedDestination && (plan.action == ActionUpgrade || plan.action == ActionReinstall) {
+	if plan.action != ActionUpgrade && plan.action != ActionReinstall {
+		return plan
+	}
+	if b.PinnedDestination {
 		return plannedUpdate{action: ActionSkip, skipReason: SkipPinnedDestination}
 	}
+	if isRenamedCopy(b) {
+		return plannedUpdate{action: ActionSkip, skipReason: SkipRenamed}
+	}
 	return plan
+}
+
+// isRenamedCopy reports whether go install would write a file other than the
+// binary's own, because the binary's file name is not the executable name
+// derived from its package path, or because the binary is in a subdirectory
+// of GOBIN, where go install never writes. The comparison includes the
+// executable suffix. A binary whose file name or package path is unknown is
+// not treated as renamed.
+func isRenamedCopy(b gobinaries.GoBinary) bool {
+	if b.Path == "" || b.PathURL == "" {
+		return false
+	}
+	defaultName := gobinaries.ExecutableName(b.PathURL) + executableSuffix
+	return !sameFileName(b.Path, defaultName) || b.InSubdirectory
+}
+
+// sameFileName reports whether the binary at path is the directory entry go
+// install writes as defaultName. A name that differs only in case is that
+// entry only in a case-insensitive directory, which can be told by the
+// default name opening the binary itself while the directory does not list
+// both spellings. Two entries that share a file (a hard link) are distinct, since an
+// install replaces one entry. Without a way to tell, a case-only difference
+// is treated as a renamed copy.
+func sameFileName(path, defaultName string) bool {
+	base := filepath.Base(path)
+	if base == defaultName {
+		return true
+	}
+	if !strings.EqualFold(base, defaultName) {
+		return false
+	}
+	dir := filepath.Dir(path)
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		return false
+	}
+	var listsBase, listsDefault bool
+	for _, entry := range entries {
+		listsBase = listsBase || entry.Name() == base
+		listsDefault = listsDefault || entry.Name() == defaultName
+	}
+	if listsBase && listsDefault {
+		return false
+	}
+	binary, err := os.Stat(path)
+	if err != nil {
+		return false
+	}
+	destination, err := os.Stat(filepath.Join(dir, defaultName))
+	if err != nil {
+		return false
+	}
+	return os.SameFile(binary, destination)
+}
+
+// renamedCopyHint says why go install would not update a renamed copy, and
+// how to make it.
+func renamedCopyHint(b gobinaries.GoBinary) (why, fix string) {
+	defaultName := gobinaries.ExecutableName(b.PathURL) + executableSuffix
+	if b.InSubdirectory {
+		return "The binary is in a subdirectory of GOBIN", "go install writes only to GOBIN itself."
+	}
+	return "The binary is a renamed copy", fmt.Sprintf("go install updates %s instead; to update this copy, give it that name, if no other binary in GOBIN has it.", defaultName)
 }
 
 func planUnrestrictedUpdate(b gobinaries.GoBinary, force bool) plannedUpdate {

@@ -1,0 +1,66 @@
+# A renamed copy of a binary is not updated by go install, which writes the
+# default name, so the copy is skipped with a hint instead of reporting a
+# successful upgrade.
+exec go install example.com/hello@v1.0.0
+cp $GOBIN/hello$exe $GOBIN/hello-old$exe
+rm $GOBIN/hello$exe
+
+# A dry run shows the copy as skipped, not as upgradable, and says why.
+exec go-global-update -n
+stdout 'hello-old(\.exe)?\s+v1\.0\.0\s+skipped \(renamed copy\)'
+stdout 'Skipping hello-old(\.exe)?: go install writes hello(\.exe)?, not hello-old(\.exe)?\. go install updates hello(\.exe)? instead; to update this copy, give it that name, if no other binary in GOBIN has it\.'
+! exists $GOBIN/hello$exe
+
+# Machine formats print the explanation of a dry run to stderr.
+exec go-global-update -n -o name
+stdout '^hello-old(\.exe)?$'
+stderr 'Skipping hello-old(\.exe)?: go install writes hello(\.exe)?'
+exec go-global-update -n -o json
+stderr 'Skipping hello-old(\.exe)?: go install writes hello(\.exe)?'
+stdout '"skipReason": "renamed"'
+
+exec go-global-update
+stdout 'Skipping hello-old(\.exe)?: go install writes hello(\.exe)?, not hello-old(\.exe)?'
+stdout 'to update this copy, give it that name'
+! exists $GOBIN/hello$exe
+exec go version -m $GOBIN/hello-old$exe
+stdout 'mod\texample\.com/hello\tv1\.0\.0'
+
+# A binary that keeps the default name is still upgraded.
+exec go install example.com/hello@v1.0.0
+exec go-global-update
+stdout 'Upgrading hello(\.exe)? to v1\.1\.0 \.\.\. ✅'
+exec go version -m $GOBIN/hello$exe
+stdout 'mod\texample\.com/hello\tv1\.1\.0'
+
+# A binary with the default name in a subdirectory of GOBIN is skipped too: go
+# install would overwrite the one in GOBIN instead.
+# The binary in GOBIN stays at its version.
+mkdir $GOBIN/backup
+exec go install example.com/hello@v1.0.0
+cp $GOBIN/hello$exe $GOBIN/backup/hello$exe
+exec go-global-update -n backup/hello$exe
+stdout 'backup.hello(\.exe)?\s+v1\.0\.0\s+skipped \(in a subdirectory\)'
+stdout 'go install writes only to GOBIN itself'
+exec go-global-update backup/hello$exe
+stdout 'The binary is in a subdirectory of GOBIN'
+exec go version -m $GOBIN/backup/hello$exe
+stdout 'mod\texample\.com/hello\tv1\.0\.0'
+exec go version -m $GOBIN/hello$exe
+stdout 'mod\texample\.com/hello\tv1\.0\.0'
+
+# A name that leads back into GOBIN is not in a subdirectory.
+exec go-global-update -n backup/../hello$exe
+stdout 'can upgrade to v1\.1\.0'
+
+# So does a symlink to GOBIN.
+[!windows] symlink $GOBIN/alias -> $GOBIN
+[!windows] exec go-global-update -n alias/hello
+[!windows] stdout 'can upgrade to v1\.1\.0'
+
+# Its pin applies too.
+env GO_GLOBAL_UPDATE_CONFIG=$WORK/pins.json
+exec go-global-update pin hello@v1.0.0
+exec go-global-update -n backup/../hello$exe
+stdout 'pinned \(v1\.0\.0\)'
+! stdout 'pinned destination'

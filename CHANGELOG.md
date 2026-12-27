@@ -1,5 +1,15 @@
 # Changelog
 
+## [0.4.1](https://github.com/Gelio/go-global-update/compare/v0.4.0...v0.4.1) (2026-12-27)
+
+
+### Bug Fixes
+
+* reject a pins config that is a dangling symlink, instead of updating as if nothing were pinned ([#66](https://github.com/Gelio/go-global-update/pull/66)) ([1811538](https://github.com/Gelio/go-global-update/commit/1811538f003c205994e2a1a100b780b58ac84762))
+* walk the config path from its start to find dangling symlinks ([846fc6a](https://github.com/Gelio/go-global-update/commit/846fc6a1add23f8304d33a38c393ef87d85e9a8a))
+* skip renamed binaries instead of installing the default name ([#45](https://github.com/Gelio/go-global-update/issues/45), [#65](https://github.com/Gelio/go-global-update/pull/65)) ([694a5aa](https://github.com/Gelio/go-global-update/commit/694a5aacc77a3014b5ad08b98a86c5ae8f04e530))
+* skip binaries in a subdirectory of GOBIN ([68c2029](https://github.com/Gelio/go-global-update/commit/68c20298ca1a39c7034efb6833b3af8156eb8376))
+
 ## [0.4.0](https://github.com/Gelio/go-global-update/compare/v0.3.0...v0.4.0) (2026-12-24)
 
 

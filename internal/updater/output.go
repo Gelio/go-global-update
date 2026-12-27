@@ -148,26 +148,31 @@ func newSummaryPrinter(
 	out, errOut io.Writer,
 	colorsFactory *colors.DecoratorFactory,
 	newerMajor bool,
+	dryRun bool,
+	force bool,
 ) summaryPrinter {
 	switch format.kind {
 	case outputName:
-		return &namePrinter{out: out, errOut: errOut}
+		return &namePrinter{out: out, errOut: errOut, dryRun: dryRun, force: force}
 	case outputJSON, outputTemplate:
-		return &notesPrinter{errOut: errOut}
+		return &notesPrinter{errOut: errOut, dryRun: dryRun, force: force}
 	default:
 		wide := format.kind == outputWide
-		return &tablePrinter{out: out, colors: colorsFactory, wide: wide, newerMajor: wide && newerMajor}
+		return &tablePrinter{out: out, colors: colorsFactory, wide: wide, newerMajor: wide && newerMajor, dryRun: dryRun, force: force}
 	}
 }
 
 // tablePrinter prints the table, followed by notes about skipped binaries and
 // inspection errors. wide adds the Module column, and newerMajor the Newer
-// major column.
+// major column. dryRun adds the notes that explain what a real run would skip,
+// because the install log that prints them does not run.
 type tablePrinter struct {
 	out        io.Writer
 	colors     *colors.DecoratorFactory
 	wide       bool
 	newerMajor bool
+	dryRun     bool
+	force      bool
 }
 
 func (p *tablePrinter) print(results []gobinaries.IntrospectionResult, skipNotGo bool) error {
@@ -191,19 +196,32 @@ func (p *tablePrinter) print(results []gobinaries.IntrospectionResult, skipNotGo
 
 		binary := result.Binary
 		var latestVersionInfo string
-		switch binary.UpgradeStatus() {
-		case gobinaries.StatusCanUpgrade:
+		// A renamed copy is not updated: go install writes the executable name
+		// derived from the package path, so the row must not promise an upgrade,
+		// and a forced reinstall must not look like an ordinary up-to-date row.
+		// The plan decides, so that a binary skipped for another reason keeps
+		// that reason's status text.
+		renamedCopy := planUpdate(binary, p.force).skipReason == SkipRenamed
+		if note, ok := dryRunNote(binary, p.dryRun, p.force); ok {
+			notes = append(notes, note)
+		}
+		switch {
+		case renamedCopy && binary.InSubdirectory:
+			latestVersionInfo = p.colors.NewDecorator(color.FgYellow)("skipped (in a subdirectory)")
+		case renamedCopy:
+			latestVersionInfo = p.colors.NewDecorator(color.FgYellow)("skipped (renamed copy)")
+		case binary.UpgradeStatus() == gobinaries.StatusCanUpgrade:
 			latestVersionInfo = fmt.Sprintf("can upgrade to %s", p.colors.NewDecorator(color.FgGreen)(binary.LatestVersion))
-		case gobinaries.StatusUpToDate:
+		case binary.UpgradeStatus() == gobinaries.StatusUpToDate:
 			latestVersionInfo = "up-to-date"
-		case gobinaries.StatusAhead:
+		case binary.UpgradeStatus() == gobinaries.StatusAhead:
 			latestVersionInfo = fmt.Sprintf("newer than latest %s", binary.LatestVersion)
 		default:
 			latestVersionInfo = p.colors.NewDecorator(color.FgYellow)("cannot upgrade")
 		}
 
 		if binary.Pin != nil {
-			if binary.UpgradeStatus() == gobinaries.StatusUpToDate {
+			if binary.UpgradeStatus() == gobinaries.StatusUpToDate && !renamedCopy {
 				latestVersionInfo = fmt.Sprintf("pinned (%s)", binary.Pin.Version)
 			} else {
 				latestVersionInfo += fmt.Sprintf(" (pinned %s)", binary.Pin.Version)
@@ -263,6 +281,8 @@ func newerMajorCell(m *gobinaries.NewerMajor) string {
 type namePrinter struct {
 	out    io.Writer
 	errOut io.Writer
+	dryRun bool
+	force  bool
 }
 
 func (p *namePrinter) print(results []gobinaries.IntrospectionResult, skipNotGo bool) error {
@@ -273,6 +293,9 @@ func (p *namePrinter) print(results []gobinaries.IntrospectionResult, skipNotGo 
 			continue
 		}
 
+		if note, ok := dryRunNote(result.Binary, p.dryRun, p.force); ok {
+			notes = append(notes, note)
+		}
 		if _, err := fmt.Fprintln(p.out, result.Binary.Name); err != nil {
 			return fmt.Errorf("could not print the binaries summary: %w", err)
 		}
@@ -288,6 +311,8 @@ func (p *namePrinter) print(results []gobinaries.IntrospectionResult, skipNotGo 
 // install log.
 type notesPrinter struct {
 	errOut io.Writer
+	dryRun bool
+	force  bool
 }
 
 func (p *notesPrinter) print(results []gobinaries.IntrospectionResult, skipNotGo bool) error {
@@ -295,12 +320,23 @@ func (p *notesPrinter) print(results []gobinaries.IntrospectionResult, skipNotGo
 	for _, result := range results {
 		if note, ok := inspectionNote(result, skipNotGo); ok {
 			notes = append(notes, note)
+		} else if note, ok := dryRunNote(result.Binary, p.dryRun, p.force); ok {
+			notes = append(notes, note)
 		}
 	}
 
 	_ = printNotes(p.errOut, notes)
 
 	return nil
+}
+
+// dryRunNote returns the note a dry run prints for a renamed copy, because
+// the install log that explains the skip does not run.
+func dryRunNote(binary gobinaries.GoBinary, dryRun, force bool) (string, bool) {
+	if !dryRun || planUpdate(binary, force).skipReason != SkipRenamed {
+		return "", false
+	}
+	return renamedCopyNote(binary), true
 }
 
 // renderReport prints the report to out in the formats that render it, after
@@ -335,6 +371,15 @@ func renderTemplate(out io.Writer, tmpl *template.Template, report *Report) erro
 	}
 
 	return writeOutput(out, buf.Bytes())
+}
+
+// renamedCopyNote explains a renamed copy that go install would not update. A
+// real run prints the same explanation from the install log, so the summary
+// prints it only for a dry run.
+func renamedCopyNote(binary gobinaries.GoBinary) string {
+	defaultName := gobinaries.ExecutableName(binary.PathURL) + executableSuffix
+	_, fix := renamedCopyHint(binary)
+	return fmt.Sprintf("Skipping %s: go install writes %s, not %s. %s", binary.Name, defaultName, binary.Name, fix)
 }
 
 // inspectionNote returns the note printed instead of a row for a binary that

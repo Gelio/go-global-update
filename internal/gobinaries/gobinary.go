@@ -19,6 +19,9 @@ type GoBinary struct {
 	LatestVersion     string
 	Pin               *config.Pin
 	PinnedDestination bool
+	// InSubdirectory is true for a binary, named on the command line, that is
+	// in a subdirectory of GOBIN rather than in GOBIN itself.
+	InSubdirectory bool
 
 	// VCS is the `build vcs=` setting from `go version -m` (e.g. "git"). It is
 	// empty for binaries built from the module cache.
