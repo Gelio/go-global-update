@@ -78,7 +78,7 @@ func isRenamedCopy(b gobinaries.GoBinary) bool {
 		return false
 	}
 	defaultName := gobinaries.ExecutableName(b.PathURL) + executableSuffix
-	return !sameFileName(b.Path, defaultName) || inSubdirectory(b)
+	return !sameFileName(b.Path, defaultName) || b.InSubdirectory
 }
 
 // sameFileName reports whether the binary at path is the directory entry go
@@ -120,17 +120,11 @@ func sameFileName(path, defaultName string) bool {
 	return os.SameFile(binary, destination)
 }
 
-// inSubdirectory reports whether the binary, named on the command line, is in
-// a subdirectory of GOBIN.
-func inSubdirectory(b gobinaries.GoBinary) bool {
-	return b.Name != "" && filepath.Clean(b.Name) != filepath.Base(b.Name)
-}
-
 // renamedCopyHint says why go install would not update a renamed copy, and
 // how to make it.
 func renamedCopyHint(b gobinaries.GoBinary) (why, fix string) {
 	defaultName := gobinaries.ExecutableName(b.PathURL) + executableSuffix
-	if inSubdirectory(b) {
+	if b.InSubdirectory {
 		return "The binary is in a subdirectory of GOBIN", "go install writes only to GOBIN itself."
 	}
 	return "The binary is a renamed copy", fmt.Sprintf("go install updates %s instead; to update this copy, give it that name, if no other binary in GOBIN has it.", defaultName)

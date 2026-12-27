@@ -104,7 +104,6 @@ func TestPlanUpdateSkipsRenamedCopies(t *testing.T) {
 		{"renamed copy, force", binary("tool-old", "example.com/tool"), true, skip(SkipRenamed)},
 		{"renamed copy of a command", binary("fmt", "mvdan.cc/gofumpt/cmd/gofumpt"), false, skip(SkipRenamed)},
 		{"unknown package path", binary("tool-old", ""), false, upgrade},
-		{"default name in a subdirectory", binary(filepath.Join("backup", "tool"), "example.com/tool"), false, skip(SkipRenamed)},
 		{
 			"unknown file path",
 			gobinaries.GoBinary{Name: "tool-old", PathURL: "example.com/tool", Version: "v1.0.0", LatestVersion: "v1.1.0"},
@@ -116,6 +115,12 @@ func TestPlanUpdateSkipsRenamedCopies(t *testing.T) {
 			assert.Equal(t, c.want, planUpdate(c.binary, c.force))
 		})
 	}
+
+	t.Run("default name in a subdirectory", func(t *testing.T) {
+		sub := binary(filepath.Join("backup", "tool"), "example.com/tool")
+		sub.InSubdirectory = true
+		assert.Equal(t, skip(SkipRenamed), planUpdate(sub, false))
+	})
 
 	t.Run("up-to-date renamed copy needs no skip", func(t *testing.T) {
 		upToDate := binary("tool-old", "example.com/tool")

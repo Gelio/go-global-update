@@ -105,6 +105,9 @@ func (i *Introspecter) InspectInstalled(binaryName string) (GoBinary, error) {
 		Path:      binaryPath,
 		VCS:       moduleInfo.vcs,
 		BuildTags: moduleInfo.buildTags,
+		// Join cleans the path, so a name such as ../bin/tool that leads
+		// back into GOBIN is not in a subdirectory.
+		InSubdirectory: filepath.Dir(binaryPath) != filepath.Clean(i.gobin),
 	}
 
 	return goBinary, nil

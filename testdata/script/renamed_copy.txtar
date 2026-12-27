@@ -56,3 +56,7 @@ exec go version -m $GOBIN/backup/hello$exe
 stdout 'mod\texample\.com/hello\tv1\.0\.0'
 exec go version -m $GOBIN/hello$exe
 stdout 'mod\texample\.com/hello\tv1\.0\.0'
+
+# A name that leads back into GOBIN is not in a subdirectory.
+exec go-global-update -n backup/../hello$exe
+stdout 'can upgrade to v1\.1\.0'

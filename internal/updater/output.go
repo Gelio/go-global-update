@@ -206,7 +206,7 @@ func (p *tablePrinter) print(results []gobinaries.IntrospectionResult, skipNotGo
 			notes = append(notes, note)
 		}
 		switch {
-		case renamedCopy && inSubdirectory(binary):
+		case renamedCopy && binary.InSubdirectory:
 			latestVersionInfo = p.colors.NewDecorator(color.FgYellow)("skipped (in a subdirectory)")
 		case renamedCopy:
 			latestVersionInfo = p.colors.NewDecorator(color.FgYellow)("skipped (renamed copy)")
@@ -221,7 +221,7 @@ func (p *tablePrinter) print(results []gobinaries.IntrospectionResult, skipNotGo
 		}
 
 		if binary.Pin != nil {
-			if binary.UpgradeStatus() == gobinaries.StatusUpToDate {
+			if binary.UpgradeStatus() == gobinaries.StatusUpToDate && !renamedCopy {
 				latestVersionInfo = fmt.Sprintf("pinned (%s)", binary.Pin.Version)
 			} else {
 				latestVersionInfo += fmt.Sprintf(" (pinned %s)", binary.Pin.Version)
