@@ -60,10 +60,9 @@ func newApp(newCmdRunner func(*slog.Logger) gocli.GoCmdRunner) *cli.Command {
 	// NOTE: re-define the version flag to use `V` instead of `v` as the alias
 	// `-v` belongs to the `--verbose` flag
 	cli.VersionFlag = &cli.BoolFlag{
-		Name:        "version",
-		Aliases:     []string{"V"},
-		Usage:       "print the version",
-		DefaultText: "false",
+		Name:    "version",
+		Aliases: []string{"V"},
+		Usage:   "print the version",
 	}
 
 	return &cli.Command{
@@ -80,9 +79,12 @@ go-global-update -n -o wide
 go-global-update -n -o json`,
 		Description: `By default it will update all upgradable binaries in GOBIN.
 If arguments are provided, only those binaries will be updated.`,
-		Version:                versionFromBuildInfo(debug.ReadBuildInfo()),
-		ArgsUsage:              "[binaries to update...]",
-		UseShortOptionHandling: true,
+		Version:                         versionFromBuildInfo(debug.ReadBuildInfo()),
+		ArgsUsage:                       "[binaries to update...]",
+		UseShortOptionHandling:          true,
+		EnableShellCompletion:           true,
+		ShellComplete:                   completeRoot(newCmdRunner),
+		ConfigureShellCompletionCommand: configureCompletionCommand,
 		// NOTE: arguments after the first binary name are binary names too,
 		// not flags, as in urfave/cli v2. v3 parses flags anywhere by default.
 		StopOnNthArg: new(1),
@@ -98,38 +100,31 @@ If arguments are provided, only those binaries will be updated.`,
 			return usageError(err)
 		},
 		Commands: pinCommands(newCmdRunner),
-		// NOTE: urfave/cli v3 leaves the default of bool flags out of the help.
-		// DefaultText keeps the "(default: false)" that v2 showed.
 		Flags: []cli.Flag{
 			&cli.StringFlag{Name: "config", Usage: "Read pins from `PATH`"},
-			&cli.BoolFlag{Name: "ignore-pins", Usage: "Ignore version pins for this update", DefaultText: "false"},
+			&cli.BoolFlag{Name: "ignore-pins", Usage: "Ignore version pins for this update"},
 			&cli.BoolFlag{
-				Name:        "debug",
-				Usage:       "Display debug information",
-				DefaultText: "false",
+				Name:  "debug",
+				Usage: "Display debug information",
 			},
 			&cli.BoolFlag{
-				Name:        "dry-run",
-				Aliases:     []string{"n"},
-				Usage:       "Check which binaries are upgradable without actually installing new versions",
-				DefaultText: "false",
+				Name:    "dry-run",
+				Aliases: []string{"n"},
+				Usage:   "Check which binaries are upgradable without actually installing new versions",
 			},
 			&cli.BoolFlag{
-				Name:        "verbose",
-				Aliases:     []string{"v"},
-				Usage:       "Print the output of go install even when it succeeds",
-				DefaultText: "false",
+				Name:    "verbose",
+				Aliases: []string{"v"},
+				Usage:   "Print the output of go install even when it succeeds",
 			},
 			&cli.BoolFlag{
-				Name:        "colors",
-				Usage:       "Force using ANSI color codes in the output even if the output is not a TTY.\n\t\tTakes precedence over the NO_COLOR environment variable, which otherwise disables colors (see https://no-color.org/).",
-				DefaultText: "false",
+				Name:  "colors",
+				Usage: "Force using ANSI color codes in the output even if the output is not a TTY.\n\t\tTakes precedence over the NO_COLOR environment variable, which otherwise disables colors (see https://no-color.org/).",
 			},
 			&cli.BoolFlag{
-				Name:        "force",
-				Aliases:     []string{"f"},
-				Usage:       "Force reinstall all binaries, even if they do not need to be updated",
-				DefaultText: "false",
+				Name:    "force",
+				Aliases: []string{"f"},
+				Usage:   "Force reinstall all binaries, even if they do not need to be updated",
 			},
 			&cli.IntFlag{
 				Name:    "jobs",
@@ -144,9 +139,8 @@ If arguments are provided, only those binaries will be updated.`,
 				Usage:   "Output `FORMAT`: " + updater.OutputFormatsHelp,
 			},
 			&cli.BoolFlag{
-				Name:        "no-major-check",
-				Usage:       "Do not look up newer major versions of the modules, which -o wide, json and go-template show",
-				DefaultText: "false",
+				Name:  "no-major-check",
+				Usage: "Do not look up newer major versions of the modules, which -o wide, json and go-template show",
 			},
 		},
 		Action: func(_ context.Context, c *cli.Command) error {
@@ -217,6 +211,12 @@ If arguments are provided, only those binaries will be updated.`,
 // second as the first argument, which names no subcommand, so the root
 // action runs, and binaryNames drops the second one.
 func runApp(ctx context.Context, app *cli.Command, args []string) error {
+	args = completionArgs(args)
+	if isCompletionRequest(args) {
+		// The words before the cursor need not be a valid command line yet.
+		return app.Run(context.WithValue(ctx, completionArgsKey{}, args), args)
+	}
+
 	terminator, err := checkLeadingFlags(app, args)
 	if err != nil {
 		return usageError(err)
@@ -239,8 +239,6 @@ func runApp(ctx context.Context, app *cli.Command, args []string) error {
 //     positional argument
 //   - an inline value on a group of short flags, such as -vf=true, which v3
 //     gives to every flag of the group
-//   - two forms of the same flag, such as -n --dry-run=false, of which v3
-//     keeps the last value
 //   - bad flag syntax, such as ---n or -=x
 //
 // It runs before v3, so --help does not hide these errors. It does not check
@@ -254,15 +252,6 @@ func checkLeadingFlags(cmd *cli.Command, args []string) (int, error) {
 		}
 		return flag
 	}
-	forms := map[cli.Flag]string{}
-	use := func(flag cli.Flag, name string) error {
-		if form, ok := forms[flag]; ok && form != name {
-			return fmt.Errorf("cannot use two forms of the same flag: %s %s", form, name)
-		}
-		forms[flag] = name
-		return nil
-	}
-
 argsLoop:
 	for i := 1; i < len(args); i++ {
 		arg := args[i]
@@ -307,16 +296,9 @@ argsLoop:
 				flags = append(flags, lookup(string(r)))
 			}
 		}
-		for j, flag := range flags {
+		for _, flag := range flags {
 			if flag == nil {
 				return -1, fmt.Errorf("flag provided but not defined: -%s", name)
-			}
-			form := name
-			if len(flags) > 1 {
-				form = string([]rune(name)[j])
-			}
-			if err := use(flag, form); err != nil {
-				return -1, err
 			}
 		}
 		// Only the last flag of a group can take a value.
