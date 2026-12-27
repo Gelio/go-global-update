@@ -43,9 +43,10 @@ __go-global-update_complete() {
   local cur="${COMP_WORDS[COMP_CWORD]}"
   local -a args=()
   local i n word rest before pos=0 adjacent glue=0 prev="" __go_global_update_word
-  # Bash also splits words at the "=" and ":" of COMP_WORDBREAKS, as in
+  # Bash also splits words at the "=", ":" and "@" of COMP_WORDBREAKS, as in
   # --output=go-template=... or a path with ":". Join a piece to the one
-  # before when nothing separates them in COMP_LINE and either is "=" or ":".
+  # before when nothing separates them in COMP_LINE and either is one of
+  # those.
   for ((i = 0; i <= COMP_CWORD; i++)); do
     word="${COMP_WORDS[i]}"
     rest="${COMP_LINE:pos}"
@@ -57,7 +58,7 @@ __go-global-update_complete() {
       [[ -z "${before}" && ${i} -gt 0 ]] && adjacent=1
       pos=$((pos + ${#before} + ${#word}))
     fi
-    if ((adjacent)) && [[ "${word}" =~ ^[=:]+$ || "${prev}" =~ ^[=:]+$ ]]; then
+    if ((adjacent)) && [[ "${word}" =~ ^[=:@]+$ || "${prev}" =~ ^[=:@]+$ ]]; then
       glue=1
     else
       glue=0
@@ -74,7 +75,7 @@ __go-global-update_complete() {
   done
   n=${#args[@]}
   if ((glue && n > 0)); then
-    if [[ "${cur}" =~ ^[=:]+$ ]]; then
+    if [[ "${cur}" =~ ^[=:@]+$ ]]; then
       # The cursor is right after the "=" of --flag=: readline completes
       # the empty word after it.
       args[n - 1]+="${cur}"
@@ -90,15 +91,17 @@ __go-global-update_complete() {
   # The first argument is the command, which bash may have split too.
   args=(${args[@]+"${args[@]:1}"})
 
-  # $1 is the command as typed, unexpanded. Run it only if it means what it
-  # says, such as ./go-global-update or ~/go/bin/go-global-update, or else
-  # the go-global-update in PATH.
-  local cmd="$1"
+  # $1 is the command as typed, unexpanded. Run it only if it is an
+  # absolute path, or one under ~/, without shell syntax: a relative path
+  # could mean another directory once an earlier "cd" on the line runs.
+  # Else run the go-global-update in PATH.
+  local cmd="$1" re='^/[A-Za-z0-9._+@:=/-]*$'
   # shellcheck disable=SC2088
-  if [[ "${cmd##*/}" != go-global-update || ! "${cmd#"~/"}" =~ ^[A-Za-z0-9._+@:=/-]+$ ]]; then
-    cmd=go-global-update
-  elif [[ "${cmd}" == "~/"* ]]; then
+  if [[ "${cmd}" == "~/"* && -n "${HOME}" ]]; then
     cmd="${HOME}/${cmd#"~/"}"
+  fi
+  if [[ "${cmd##*/}" != go-global-update || ! "${cmd}" =~ ${re} ]]; then
+    cmd=go-global-update
   fi
 
   COMPREPLY=()
