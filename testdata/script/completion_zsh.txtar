@@ -1,0 +1,81 @@
+[!exec:zsh] skip
+env HOME=$WORK
+env ZDOTDIR=$WORK
+env TERM=xterm
+exec go-global-update completion zsh
+cp stdout script.zsh
+exec go install example.com/hello@v1.0.0
+exec go install example.com/greet@v1.0.0
+
+exec zsh -f driver.zsh 'go-global-update '
+stdout '^hello(\.exe)?$'
+stdout '^greet(\.exe)?$'
+stdout '^pin$'
+stdout '^unpin$'
+stdout '^pins$'
+
+exec zsh -f driver.zsh 'go-global-update he'
+stdout '^hello(\.exe)?$'
+! stdout '^(greet|pin|unpin)'
+
+exec zsh -f driver.zsh 'go-global-update --d'
+stdout '^--debug$'
+stdout '^--dry-run$'
+! stdout '^--force'
+
+exec zsh -f driver.zsh 'go-global-update -o '
+stdout '^table$'
+stdout '^wide$'
+stdout '^json$'
+stdout '^name$'
+! stdout '^hello'
+
+exec go-global-update pin hello@v1.0.0
+exec zsh -f driver.zsh 'go-global-update unpin '
+stdout '^hello$'
+! stdout '^greet'
+
+-- driver.zsh --
+# Drive ZLE in a clean interactive shell. Keep terminal echo and redisplay
+# out of the results by writing matches to a separate file.
+zmodload zsh/zpty || exit 1
+zpty -b child zsh -f || exit 1
+trap 'zpty -d child' EXIT
+: > matches
+zpty -w child 'source ./setup.zsh'
+zpty -w -n child "$1"$'\t'
+while (( SECONDS < 20 )); do
+  if zpty -r child output; then
+    transcript+=$output
+    if [[ $transcript == *COMPLETE_DONE* ]]; then
+      cat matches
+      exit
+    fi
+  else
+    sleep 0.05
+  fi
+done
+print -u2 -r -- "Timed out waiting for Zsh completion: $transcript"
+exit 1
+
+-- setup.zsh --
+autoload -Uz compinit
+compinit -i -D
+source ./script.zsh
+
+# Ask compadd for the matches after prefix filtering. Leave its internal
+# array operations (used by _describe) alone.
+compadd() {
+  local -a candidates
+  if [[ $* != *' -D '* && $* != *' -O '* && $* != *' -A '* ]]; then
+    builtin compadd -A candidates "$@"
+    (( $#candidates )) && print -rl -- "$candidates[@]" >> matches
+  fi
+  builtin compadd "$@"
+}
+capture() {
+  _main_complete
+  print -r -- COMPLETE_DONE
+}
+zle -C capture complete-word capture
+bindkey '^I' capture

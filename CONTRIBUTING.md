@@ -46,6 +46,11 @@ In scripts, write binaries as `$exe` in paths and arguments (`name.exe` on
 Windows), match them as `name(\.exe)?` in regexes, and guard full-output `cmp`
 checks with `[!windows]`.
 
+The completion tests run the generated scripts in Bash, Zsh, Fish, and
+PowerShell. Tests for missing shells skip locally. Set
+`GO_GLOBAL_UPDATE_REQUIRE_SHELLS` to a comma-separated list of commands (e.g.
+`bash,zsh,fish,pwsh`) to fail if any are missing from `PATH`, as CI does.
+
 Rewrite the expected output of the golden tests with
 `go test . ./internal/updater -update`. Only these packages define `-update`.
 

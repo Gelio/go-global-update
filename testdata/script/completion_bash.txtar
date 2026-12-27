@@ -1,0 +1,158 @@
+[!exec:bash] skip
+env HOME=$WORK
+exec go-global-update completion bash
+cp stdout script.bash
+exec go install example.com/hello@v1.0.0
+exec go install example.com/greet@v1.0.0
+
+exec bash complete.sh 'go-global-update '
+stdout '^hello(\.exe)?$'
+stdout '^greet(\.exe)?$'
+stdout '^pin$'
+stdout '^unpin$'
+stdout '^pins$'
+
+exec bash complete.sh 'go-global-update he'
+stdout '^hello(\.exe)?$'
+! stdout '^(greet|pin|unpin)'
+
+exec bash complete.sh 'go-global-update --d'
+stdout '^--debug$'
+stdout '^--dry-run$'
+! stdout '^--force'
+
+exec bash complete.sh 'go-global-update -o '
+stdout '^table$'
+stdout '^wide$'
+stdout '^json$'
+stdout '^name$'
+! stdout '^hello'
+
+# A comment must not turn a completion into an update.
+exec bash complete.sh 'go-global-update hello'$exe' # '
+exec go version -m $GOBIN/hello$exe
+stdout 'v1\.0\.0'
+
+exec go-global-update pin hello@v1.0.0
+exec bash complete.sh 'go-global-update unpin '
+stdout '^hello$'
+! stdout '^greet'
+
+# Quoting, word breaks and command paths.
+exec go-global-update unpin hello
+exec go-global-update pin greet@v1.0.0
+exec bash complete.sh 'go-global-update --dr'
+stdout '^--dry-run$'
+exec bash complete.sh 'go-global-update -o j'
+stdout '^json$'
+exec bash complete.sh 'go-global-update -n h'
+stdout '^hello(\.exe)?$'
+exec bash complete.sh 'go-global-update --output=j'
+stdout '^json$'
+exec bash complete.sh 'go-global-update --output='
+stdout '^table$'
+exec bash complete.sh 'go-global-update --output=go-template=''{{.name}}'' --d'
+stdout '^--debug$'
+exec bash complete.sh 'go-global-update unpin '
+stdout '^greet$'
+exec bash complete.sh 'go-global-update unpin "gr'
+stdout '^greet$'
+exec bash complete.sh 'go-global-update --output="j'
+stdout '^json$'
+exec bash complete.sh 'go-global-update --config=other.json unpin '
+! stdout .
+
+# Quotes, escapes, and a ":" next to a space in the config path.
+cp config.json 'my pins.json'
+exec bash complete.sh 'go-global-update --config "my pins.json" unpin '
+stdout '^greet$'
+exec bash complete.sh 'go-global-update --config my\ pins.json unpin '
+stdout '^greet$'
+
+# Windows paths cannot contain a colon.
+[windows] stop
+cp config.json 'pins.json:'
+exec bash complete.sh 'go-global-update --config pins.json: unpin '
+stdout '^greet$'
+cp config.json ':pins.json'
+exec bash complete.sh 'go-global-update --config :pins.json unpin '
+stdout '^greet$'
+
+# A command path with ":", "=" or "@", which bash splits too. A command
+# that is not bare, or an absolute path without shell syntax, such as
+# $X/go-global-update or ./go-global-update, runs nothing: an earlier cd on
+# the line could change what it means.
+mkdir 'probe:=@'
+exec bash -c 'ln -s "$(command -v go-global-update)" "$PWD/probe:=@/go-global-update"'
+exec bash complete.sh $WORK/'probe:=@/go-global-update unpin '
+stdout '^greet$'
+mkdir '$X'
+cp probe.sh '$X/go-global-update'
+chmod 755 '$X/go-global-update'
+exec bash complete.sh '$X/go-global-update --dr'
+! stdout .
+! exists ran
+cp probe.sh go-global-update
+chmod 755 go-global-update
+exec bash complete.sh './go-global-update --dr'
+! stdout .
+! exists ran
+
+exec bash complete.sh 'go-global-update # x '
+exec bash complete.sh 'go-global-update unpin greet # x '
+exec go-global-update pins
+stdout greet
+exec go version -m $GOBIN/hello$exe
+stdout 'v1.0.0'
+
+-- probe.sh --
+#!/bin/sh
+touch ran
+-- complete.sh --
+# complete.sh LINE completes LINE at its end as bash does: it splits LINE
+# into COMP_WORDS at blanks and around runs of "=", ":" and "@" (from
+# COMP_WORDBREAKS), outside quotes, and prints the suggestions.
+source ./script.bash || exit 1
+registration=$(complete -p go-global-update) || exit 1
+fn=${registration#* -F }
+fn=${fn%% *}
+line="$1"
+COMP_LINE="${line}"
+COMP_POINT=${#line}
+COMP_WORDS=()
+word=""
+q=""
+inword=0
+for ((i = 0; i < ${#line}; i++)); do
+  ch="${line:i:1}"
+  if [[ -n "${q}" ]]; then
+    word+="${ch}"
+    [[ "${ch}" == "${q}" ]] && q=""
+    continue
+  fi
+  case "${ch}" in
+    "'" | '"')
+      [[ "${word}" =~ ^[=:@]+$ ]] && COMP_WORDS+=("${word}") && word=""
+      q="${ch}" word+="${ch}" inword=1
+      ;;
+    "\\")
+      word+="${ch}${line:i+1:1}" i=$((i + 1)) inword=1
+      ;;
+    ' ')
+      ((inword)) && COMP_WORDS+=("${word}") && word="" inword=0
+      ;;
+    '=' | ':' | '@')
+      ((inword)) && [[ ! "${word}" =~ ^[=:@]+$ ]] && COMP_WORDS+=("${word}") && word=""
+      word+="${ch}" inword=1
+      ;;
+    *)
+      [[ "${word}" =~ ^[=:@]+$ ]] && COMP_WORDS+=("${word}") && word=""
+      word+="${ch}" inword=1
+      ;;
+  esac
+done
+COMP_WORDS+=("${word}")
+COMP_CWORD=$((${#COMP_WORDS[@]} - 1))
+# $1 is the command word as typed.
+"$fn" "${line%% *}" "${COMP_WORDS[COMP_CWORD]}" "${COMP_WORDS[COMP_CWORD - 1]}"
+printf '%s\n' "${COMPREPLY[@]}"

@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"flag"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"runtime"
 	"strconv"
@@ -41,6 +42,14 @@ func TestScripts(t *testing.T) {
 	// found relative to current directory"). Run from an empty directory,
 	// with the paths above made absolute first.
 	t.Chdir(t.TempDir())
+
+	for name := range strings.SplitSeq(os.Getenv("GO_GLOBAL_UPDATE_REQUIRE_SHELLS"), ",") {
+		if shell := strings.TrimSpace(name); shell != "" {
+			if _, err := exec.LookPath(shell); err != nil {
+				t.Fatalf("required completion shell %q: %v", shell, err)
+			}
+		}
+	}
 
 	// gotooltest.Setup runs `go list` and `go env` with the host environment
 	// before the per-script environment exists; keep a contributor's Go
