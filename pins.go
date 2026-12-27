@@ -20,6 +20,10 @@ import (
 	"github.com/urfave/cli/v3"
 )
 
+// rootOnlyFlags are the flags of the root command that the pin commands
+// reject.
+var rootOnlyFlags = []string{"dry-run", "force", "ignore-pins", "output", "jobs", "no-major-check", "verbose"}
+
 func pinCommands(newCmdRunner func(*slog.Logger) gocli.GoCmdRunner) []*cli.Command {
 	commands := []*cli.Command{
 		{
@@ -30,12 +34,19 @@ func pinCommands(newCmdRunner func(*slog.Logger) gocli.GoCmdRunner) []*cli.Comma
 		{Name: "unpin", Usage: "Remove version pins", ArgsUsage: "<name>...", Action: unpinBinaries},
 		{Name: "pins", Usage: "List version pins", Action: listPins},
 	}
+	commands[0].ShellComplete = completeCommand(completeNothing)
+	commands[1].ShellComplete = completeCommand(completePinned)
+	commands[2].ShellComplete = completeCommand(completeNothing)
 	for _, cmd := range commands {
 		cmd.OnUsageError = func(_ context.Context, _ *cli.Command, err error, _ bool) error { return usageError(err) }
 		cmd.HideVersion = true
 		cmd.StopOnNthArg = new(1)
 		cmd.Before = func(ctx context.Context, c *cli.Command) (context.Context, error) {
-			for _, name := range []string{"dry-run", "force", "ignore-pins", "output", "jobs", "no-major-check", "verbose"} {
+			if ctx.Value(completionArgsKey{}) != nil {
+				// The flag being typed, such as --n, may parse as one of these.
+				return ctx, nil
+			}
+			for _, name := range rootOnlyFlags {
 				if c.IsSet(name) {
 					return ctx, usageError(fmt.Errorf("--%s cannot be used with the %s command", name, c.Name))
 				}

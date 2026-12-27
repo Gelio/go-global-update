@@ -37,6 +37,7 @@ Upgrading shfmt to v3.15.0 ... ✅
 - [Newer major versions](#newer-major-versions)
 - [JSON report](#json-report)
 - [Go templates](#go-templates)
+- [Shell completion](#shell-completion)
 - [Troubleshooting](#troubleshooting)
 - [How it works](#how-it-works)
 - [Alternative tools](#alternative-tools)
@@ -64,6 +65,8 @@ Upgrading shfmt to v3.15.0 ... ✅
   v1 binary, in `-o wide` and `-o json` (see
   [Newer major versions](#newer-major-versions)). It never installs them
 - Updates itself along with the other binaries
+- Completes binary names, flags and `-o` values in bash, zsh, fish and
+  PowerShell (see [Shell completion](#shell-completion))
 
 > [!WARNING]
 >
@@ -224,8 +227,8 @@ version the pin selects, even when it is older than the installed one. An
 ordinary update leaves a binary ahead of its pin at its installed version.
 `--ignore-pins` skips reading the config for one update.
 
-To update a binary named `pin`, `unpin` or `pins`, put its name after `--`, for
-example `go-global-update -- pin`.
+To update a binary named `pin`, `unpin`, `pins` or `completion`, put its name
+after `--`, for example `go-global-update -- pin`.
 
 ## Output formats
 
@@ -409,6 +412,31 @@ Syntax errors and references to undefined templates (`{{template "name"}}`) are
 reported before anything runs. Errors that depend on the data, such as a missing
 field or an `index` out of range, show up only when the template runs, after the
 installs, so develop templates with `--dry-run`.
+
+## Shell completion
+
+`go-global-update completion <shell>` prints a completion script for `bash`,
+`zsh`, `fish` or `pwsh`. It completes the binaries in `GOBIN`, the flags, the
+`-o` formats and, for `unpin`, the pinned binaries.
+
+```sh
+# bash: add to ~/.bashrc
+source <(go-global-update completion bash)
+
+# zsh: add to ~/.zshrc, after compinit
+source <(go-global-update completion zsh)
+
+# fish
+go-global-update completion fish > ~/.config/fish/completions/go-global-update.fish
+```
+
+For PowerShell, save the script as `go-global-update.ps1` (it takes the command
+name from the file name) and dot-source it from your profile (`$PROFILE`):
+
+```powershell
+go-global-update completion pwsh > ~\go-global-update.ps1
+. ~\go-global-update.ps1
+```
 
 ## Troubleshooting
 

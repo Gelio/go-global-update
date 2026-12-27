@@ -1,0 +1,106 @@
+# Shell completion: the scripts pass the words before the cursor, and the
+# flag being typed, with --generate-shell-completion last.
+exec go install example.com/hello@v1.0.0
+exec go install example.com/greet@v1.0.0
+
+# The binaries in GOBIN and the subcommands.
+exec go-global-update --generate-shell-completion
+stdout '^hello(\.exe)?$'
+stdout '^greet(\.exe)?$'
+stdout '^pin$'
+stdout '^unpin$'
+stdout '^pins$'
+! stdout '^completion$'
+! stderr .
+
+# After a binary name, the other binaries only.
+exec go-global-update -n greet$exe --generate-shell-completion
+stdout '^hello(\.exe)?$'
+! stdout '^greet'
+! stdout '^pin$'
+
+# The flags while one is typed. A word that is not yet a valid flag passes.
+exec go-global-update --d --generate-shell-completion
+stdout '^--debug:'
+stdout '^--dry-run:'
+! stdout '^--force'
+! stdout hello
+
+# The values of -o. After a bool flag, the binaries.
+exec go-global-update -o --generate-shell-completion
+stdout '^table$'
+stdout '^json$'
+! stdout hello
+exec go-global-update --output --generate-shell-completion
+stdout '^wide$'
+exec go-global-update -n --generate-shell-completion
+stdout '^hello(\.exe)?$'
+! stdout '^table$'
+
+# Nothing for other values, so the shell suggests files.
+exec go-global-update --config --generate-shell-completion
+! stdout .
+exec go-global-update -j --generate-shell-completion
+! stdout .
+
+# A "--" being typed is a flag. Nothing past it.
+exec go-global-update -- --generate-shell-completion
+stdout '^--force:'
+exec go-global-update -- greet --generate-shell-completion
+! stdout .
+
+# The pin commands leave out the root flags they reject.
+exec go-global-update pins -- --generate-shell-completion
+stdout '^--config:'
+! stdout '^--dry-run'
+! stdout '^--version'
+
+exec go-global-update pins --c --generate-shell-completion
+stdout '^--config:'
+stdout '^--colors:'
+exec go-global-update pin --n --generate-shell-completion
+stdout '^--note:'
+! stdout '^--no-major-check'
+exec go-global-update unpin --d --generate-shell-completion
+stdout '^--debug:'
+! stdout '^--dry-run'
+
+# unpin suggests the pinned binaries, from --config too.
+exec go-global-update unpin --generate-shell-completion
+! stdout .
+exec go-global-update pin hello@v1.0.0
+exec go-global-update pin greet@v1.0.0
+exec go-global-update unpin --generate-shell-completion
+stdout '^hello$'
+stdout '^greet$'
+exec go-global-update unpin hello --generate-shell-completion
+! stdout hello
+stdout '^greet$'
+exec go-global-update unpin --config $WORK/other.json --generate-shell-completion
+! stdout .
+exec go-global-update pin --generate-shell-completion
+! stdout .
+
+# A completion request runs no update.
+exec go version -m $GOBIN/hello$exe
+stdout 'v1.0.0'
+
+# The scripts for each shell.
+exec go-global-update completion bash
+stdout 'complete .* go-global-update$'
+exec go-global-update completion zsh
+stdout '^#compdef go-global-update'
+exec go-global-update completion fish
+stdout '^complete -c go-global-update'
+exec go-global-update completion pwsh
+stdout 'Register-ArgumentCompleter'
+
+# The bash script, as bash runs it.
+[!exec:bash] stop
+[windows] stop
+exec bash -c 'source <(go-global-update completion bash); COMP_WORDS=(go-global-update --dr); COMP_CWORD=1; __go-global-update_bash_autocomplete; echo "${COMPREPLY[*]}"'
+stdout '^--dry-run$'
+exec bash -c 'source <(go-global-update completion bash); COMP_WORDS=(go-global-update -o j); COMP_CWORD=2; __go-global-update_bash_autocomplete; echo "${COMPREPLY[*]}"'
+stdout '^json$'
+exec bash -c 'source <(go-global-update completion bash); COMP_WORDS=(go-global-update -n h); COMP_CWORD=2; __go-global-update_bash_autocomplete; echo "${COMPREPLY[*]}"'
+stdout '^hello$'
