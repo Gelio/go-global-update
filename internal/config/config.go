@@ -108,6 +108,11 @@ func load(path string) (Config, error) {
 	cfg := Config{Version: 1, Pins: map[string]Pin{}}
 	f, err := os.Open(path)
 	if errors.Is(err, os.ErrNotExist) {
+		// A dangling symlink is a config the user meant to have, so it is an
+		// error rather than an empty config.
+		if _, err := resolvePath(path); err != nil {
+			return Config{}, err
+		}
 		return cfg, nil
 	}
 	if err != nil {
@@ -149,36 +154,75 @@ func (cfg Config) Save(path string) error {
 	return nil
 }
 
-// savePath follows existing symlinks and rejects dangling ones.
-func savePath(path string) (string, error) {
-	resolved, err := filepath.EvalSymlinks(path)
-	if err == nil {
+// resolvePath follows existing symlinks and rejects dangling ones.
+func resolvePath(path string) (string, error) {
+	// Windows resolves ".." before it looks up a path, so there the path is
+	// cleaned first, as the system would.
+	if runtime.GOOS == "windows" {
+		path = filepath.Clean(path)
+	}
+	resolved, evalErr := filepath.EvalSymlinks(path)
+	if evalErr == nil {
+		// EvalSymlinks accepts a Windows volume root without checking that
+		// it exists.
+		if _, err := os.Stat(resolved); errors.Is(err, os.ErrNotExist) {
+			return "", errors.New("config path is a symlink to a missing file")
+		}
 		return resolved, nil
 	}
-	if !errors.Is(err, os.ErrNotExist) {
-		return "", err
+	if !errors.Is(evalErr, os.ErrNotExist) {
+		return "", evalErr
 	}
-	// A missing file or directory can be created, but an existing symlink
-	// with a missing target cannot be safely resolved.
-	for candidate := path; ; candidate = filepath.Dir(candidate) {
-		_, err := os.Lstat(candidate)
-		if err == nil {
-			if _, err := filepath.EvalSymlinks(candidate); err != nil {
-				if errors.Is(err, os.ErrNotExist) {
-					return "", errors.New("config path is a symlink to a missing file")
-				}
-				return "", err
-			}
-			return path, nil
+	// A missing file or directory can be created, but a symlink with a
+	// missing target cannot be safely resolved. Check each existing prefix
+	// from the start of the path, without cleaning it, so that a ".." after a
+	// dangling symlink cannot hide it.
+	prefix := filepath.VolumeName(path)
+	rest := path[len(prefix):]
+	for rest != "" {
+		i := 0
+		for i < len(rest) && !os.IsPathSeparator(rest[i]) {
+			i++
 		}
-		if !errors.Is(err, os.ErrNotExist) {
+		if i == 0 {
+			i = 1
+		}
+		prefix, rest = prefix+rest[:i], rest[i:]
+		if os.IsPathSeparator(prefix[len(prefix)-1]) {
+			continue
+		}
+		info, err := os.Lstat(prefix)
+		if errors.Is(err, os.ErrNotExist) {
+			break
+		}
+		if err != nil {
 			return "", err
 		}
+		if info.Mode()&os.ModeSymlink == 0 {
+			continue
+		}
+		// Stat, unlike EvalSymlinks, also checks that a target that is a
+		// volume root exists.
+		if _, err := os.Stat(prefix); err != nil {
+			if !errors.Is(err, os.ErrNotExist) {
+				return "", err
+			}
+			if rest == "" {
+				return "", errors.New("config path is a symlink to a missing file")
+			}
+			return "", fmt.Errorf("%s is a symlink to a missing file", prefix)
+		}
+		if rest == "" {
+			// Every prefix exists, yet the path could not be resolved, such as
+			// through a Windows junction: writing to it could replace a link.
+			return "", evalErr
+		}
 	}
+	return path, nil
 }
 
 func (cfg Config) save(path string) error {
-	path, err := savePath(path)
+	path, err := resolvePath(path)
 	if err != nil {
 		return err
 	}
