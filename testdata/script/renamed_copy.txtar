@@ -60,3 +60,10 @@ stdout 'mod\texample\.com/hello\tv1\.0\.0'
 # A name that leads back into GOBIN is not in a subdirectory.
 exec go-global-update -n backup/../hello$exe
 stdout 'can upgrade to v1\.1\.0'
+
+# Its pin applies too.
+env GO_GLOBAL_UPDATE_CONFIG=$WORK/pins.json
+exec go-global-update pin hello@v1.0.0
+exec go-global-update -n backup/../hello$exe
+stdout 'pinned \(v1\.0\.0\)'
+! stdout 'pinned destination'

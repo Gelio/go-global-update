@@ -49,8 +49,11 @@ func (i *Introspecter) Introspect(binaryName string) (GoBinary, error) {
 	}
 	query := "latest"
 	// Pins are for the binaries in GOBIN itself, not in its subdirectories.
-	inGOBIN := filepath.Clean(binaryName) == filepath.Base(binaryName)
-	if _, pin, ok := config.FindPin(i.Pins, binaryName); ok && inGOBIN {
+	// A name such as ../bin/tool that leads back into GOBIN is matched by its
+	// file name.
+	inGOBIN := !goBinary.InSubdirectory
+	fileName := filepath.Base(goBinary.Path)
+	if _, pin, ok := config.FindPin(i.Pins, fileName); ok && inGOBIN {
 		if pin.Module == goBinary.PathURL {
 			goBinary.Pin = &pin
 			query = pin.Version
@@ -62,7 +65,7 @@ func (i *Introspecter) Introspect(binaryName string) (GoBinary, error) {
 	// renamed copy, or one in a subdirectory, overwrites another binary. With a pin on either of them,
 	// that could move the other one to the wrong version.
 	destination := ExecutableName(goBinary.PathURL)
-	isDestination := inGOBIN && config.EqualNames(destination, binaryName)
+	isDestination := inGOBIN && config.EqualNames(destination, fileName)
 	if _, _, ok := config.FindPin(i.Pins, destination); !isDestination && (ok || goBinary.Pin != nil) {
 		goBinary.PinnedDestination = true
 	}
