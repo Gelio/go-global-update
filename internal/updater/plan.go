@@ -1,6 +1,7 @@
 package updater
 
 import (
+	"fmt"
 	"path/filepath"
 
 	"github.com/Gelio/go-global-update/internal/gobinaries"
@@ -66,7 +67,8 @@ func planUpdate(b gobinaries.GoBinary, force bool) plannedUpdate {
 
 // isRenamedCopy reports whether go install would write a file other than the
 // binary's own, because the binary's file name is not the executable name
-// derived from its package path. The comparison is exact, including the
+// derived from its package path, or because the binary is in a subdirectory
+// of GOBIN, where go install never writes. The comparison is exact, including the
 // executable suffix, so a name that differs only in case is conservatively
 // treated as renamed: on a case-insensitive volume it may name the same
 // directory entry, but a hard link shows that two names can share a file
@@ -77,7 +79,23 @@ func isRenamedCopy(b gobinaries.GoBinary) bool {
 		return false
 	}
 	defaultName := gobinaries.ExecutableName(b.PathURL) + executableSuffix
-	return filepath.Base(b.Path) != defaultName
+	return filepath.Base(b.Path) != defaultName || inSubdirectory(b)
+}
+
+// inSubdirectory reports whether the binary, named on the command line, is in
+// a subdirectory of GOBIN.
+func inSubdirectory(b gobinaries.GoBinary) bool {
+	return b.Name != "" && filepath.Clean(b.Name) != filepath.Base(b.Name)
+}
+
+// renamedCopyHint says why go install would not update a renamed copy, and
+// how to make it.
+func renamedCopyHint(b gobinaries.GoBinary) (why, fix string) {
+	defaultName := gobinaries.ExecutableName(b.PathURL) + executableSuffix
+	if inSubdirectory(b) {
+		return "The binary is in a subdirectory of GOBIN", "go install writes only to GOBIN itself."
+	}
+	return "The binary is a renamed copy", fmt.Sprintf("Rename it to %s to update it with go install.", defaultName)
 }
 
 func planUnrestrictedUpdate(b gobinaries.GoBinary, force bool) plannedUpdate {

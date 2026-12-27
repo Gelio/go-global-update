@@ -329,9 +329,9 @@ func updateBinaries(
 				defaultName := gobinaries.ExecutableName(binary.PathURL) + executableSuffix
 				fmt.Fprintf(out, "Skipping %s: go install writes %s, not %s\n",
 					binaryNameFormatter(binary.Name), faintFormatter(defaultName), binaryNameFormatter(binary.Name))
-				fmt.Fprintf(out, "    The binary is a renamed copy, so installing %s would not change it.\n",
-					faintFormatter(binary.PathURL))
-				fmt.Fprintf(out, "    Rename it to %s to update it with go install.\n\n", faintFormatter(defaultName))
+				why, fix := renamedCopyHint(binary)
+				fmt.Fprintf(out, "    %s, so installing %s would not change it.\n", why, faintFormatter(binary.PathURL))
+				fmt.Fprintf(out, "    %s\n\n", fix)
 
 			case SkipUnknownLatestVersion:
 				fmt.Fprintf(out, "Skipping reinstalling %s\n", binaryNameFormatter(binary.Name))

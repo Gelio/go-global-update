@@ -206,6 +206,8 @@ func (p *tablePrinter) print(results []gobinaries.IntrospectionResult, skipNotGo
 			notes = append(notes, renamedCopyNote(binary))
 		}
 		switch {
+		case renamedCopy && inSubdirectory(binary):
+			latestVersionInfo = p.colors.NewDecorator(color.FgYellow)("skipped (in a subdirectory)")
 		case renamedCopy:
 			latestVersionInfo = p.colors.NewDecorator(color.FgYellow)("skipped (renamed copy)")
 		case binary.UpgradeStatus() == gobinaries.StatusCanUpgrade:
@@ -358,10 +360,8 @@ func renderTemplate(out io.Writer, tmpl *template.Template, report *Report) erro
 // prints it only for a dry run.
 func renamedCopyNote(binary gobinaries.GoBinary) string {
 	defaultName := gobinaries.ExecutableName(binary.PathURL) + executableSuffix
-	return fmt.Sprintf(
-		"Skipping %s: go install writes %s, not %s. Rename it to %s to update it with go install.",
-		binary.Name, defaultName, binary.Name, defaultName,
-	)
+	_, fix := renamedCopyHint(binary)
+	return fmt.Sprintf("Skipping %s: go install writes %s, not %s. %s", binary.Name, defaultName, binary.Name, fix)
 }
 
 // inspectionNote returns the note printed instead of a row for a binary that

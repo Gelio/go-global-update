@@ -104,6 +104,7 @@ func TestPlanUpdateSkipsRenamedCopies(t *testing.T) {
 		{"renamed copy of a command", binary("fmt", "mvdan.cc/gofumpt/cmd/gofumpt"), false, skip(SkipRenamed)},
 		{"name differs only in case, no such file", binary("TOOL", "example.com/tool"), false, skip(SkipRenamed)},
 		{"unknown package path", binary("tool-old", ""), false, upgrade},
+		{"default name in a subdirectory", binary(filepath.Join("backup", "tool"), "example.com/tool"), false, skip(SkipRenamed)},
 		{
 			"unknown file path",
 			gobinaries.GoBinary{Name: "tool-old", PathURL: "example.com/tool", Version: "v1.0.0", LatestVersion: "v1.1.0"},
