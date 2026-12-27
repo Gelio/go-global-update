@@ -116,35 +116,89 @@ stdout '^complete -c go-global-update'
 exec go-global-update completion pwsh
 stdout 'Register-ArgumentCompleter'
 
-# The bash script, as bash runs it. It evaluates nothing: a "#" before the
-# cursor does not comment out the completion request and run an update.
+# The bash script, as bash runs it on a typed line (complete.sh). It
+# evaluates nothing: a "#" before the cursor does not comment out the
+# completion request and run an update.
 [!exec:bash] stop
 [windows] stop
-env COMPLETE='source <(go-global-update completion bash); COMP_CWORD=$((${#COMP_WORDS[@]} - 1)); __go-global-update_complete; printf "%s\n" "${COMPREPLY[@]}"'
-exec bash -c 'COMP_WORDS=(go-global-update --dr); '$COMPLETE
+exec bash complete.sh 'go-global-update --dr'
 stdout '^--dry-run$'
-exec bash -c 'COMP_WORDS=(go-global-update -o j); '$COMPLETE
+exec bash complete.sh 'go-global-update -o j'
 stdout '^json$'
-exec bash -c 'COMP_WORDS=(go-global-update -n h); '$COMPLETE
+exec bash complete.sh 'go-global-update -n h'
 stdout '^hello$'
-exec bash -c 'COMP_WORDS=(go-global-update --output = j); '$COMPLETE
+exec bash complete.sh 'go-global-update --output=j'
 stdout '^json$'
-exec bash -c 'COMP_WORDS=(go-global-update --output =); '$COMPLETE
+exec bash complete.sh 'go-global-update --output='
 stdout '^table$'
-exec bash -c 'COMP_WORDS=(go-global-update --config = $WORK/other.json unpin ""); '$COMPLETE
-! stdout .
-exec bash -c 'COMP_WORDS=(go-global-update unpin ""); '$COMPLETE
-stdout '^greet$'
-exec bash -c 'COMP_WORDS=(go-global-update --output = go-template = "''{{.name}}''" --d); '$COMPLETE
+exec bash complete.sh 'go-global-update --output=go-template=''{{.name}}'' --d'
 stdout '^--debug$'
+exec bash complete.sh 'go-global-update unpin '
+stdout '^greet$'
+exec bash complete.sh 'go-global-update --config=other.json unpin '
+! stdout .
+
+# Quotes, escapes, and a ":" next to a space in the config path.
 cp config.json 'my pins.json'
-exec bash -c 'COMP_WORDS=(go-global-update --config "\"$PWD/my pins.json\"" unpin ""); '$COMPLETE
+exec bash complete.sh 'go-global-update --config "my pins.json" unpin '
 stdout '^greet$'
-exec bash -c 'COMP_WORDS=(go-global-update --config "$PWD/my\\ pins.json" unpin ""); '$COMPLETE
+exec bash complete.sh 'go-global-update --config my\ pins.json unpin '
 stdout '^greet$'
-exec bash -c 'COMP_WORDS=(go-global-update "#" x ""); '$COMPLETE
-exec bash -c 'COMP_WORDS=(go-global-update unpin greet "#" x ""); '$COMPLETE
+cp config.json 'pins.json:'
+exec bash complete.sh 'go-global-update --config pins.json: unpin '
+stdout '^greet$'
+cp config.json ':pins.json'
+exec bash complete.sh 'go-global-update --config :pins.json unpin '
+stdout '^greet$'
+
+exec bash complete.sh 'go-global-update # x '
+exec bash complete.sh 'go-global-update unpin greet # x '
 exec go-global-update pins
 stdout greet
 exec go version -m $GOBIN/hello$exe
 stdout 'v1.0.0'
+
+-- complete.sh --
+# complete.sh LINE completes LINE at its end as bash does: it splits LINE
+# into COMP_WORDS at blanks and around runs of "=" and ":" (from
+# COMP_WORDBREAKS), outside quotes, and prints the suggestions.
+source <(go-global-update completion bash)
+line="$1"
+COMP_LINE="${line}"
+COMP_POINT=${#line}
+COMP_WORDS=()
+word=""
+q=""
+inword=0
+for ((i = 0; i < ${#line}; i++)); do
+  ch="${line:i:1}"
+  if [[ -n "${q}" ]]; then
+    word+="${ch}"
+    [[ "${ch}" == "${q}" ]] && q=""
+    continue
+  fi
+  case "${ch}" in
+    "'" | '"')
+      [[ "${word}" =~ ^[=:]+$ ]] && COMP_WORDS+=("${word}") && word=""
+      q="${ch}" word+="${ch}" inword=1
+      ;;
+    "\\")
+      word+="${ch}${line:i+1:1}" i=$((i + 1)) inword=1
+      ;;
+    ' ')
+      ((inword)) && COMP_WORDS+=("${word}") && word="" inword=0
+      ;;
+    '=' | ':')
+      ((inword)) && [[ ! "${word}" =~ ^[=:]+$ ]] && COMP_WORDS+=("${word}") && word=""
+      word+="${ch}" inword=1
+      ;;
+    *)
+      [[ "${word}" =~ ^[=:]+$ ]] && COMP_WORDS+=("${word}") && word=""
+      word+="${ch}" inword=1
+      ;;
+  esac
+done
+COMP_WORDS+=("${word}")
+COMP_CWORD=$((${#COMP_WORDS[@]} - 1))
+__go-global-update_complete go-global-update "${COMP_WORDS[COMP_CWORD]}" "${COMP_WORDS[COMP_CWORD - 1]}"
+printf '%s\n' "${COMPREPLY[@]}"

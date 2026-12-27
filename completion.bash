@@ -42,38 +42,55 @@ __go-global-update_dequote() {
 __go-global-update_complete() {
   local cur="${COMP_WORDS[COMP_CWORD]}"
   local -a args=()
-  local i n word glue=0 __go_global_update_word
-  # Bash splits words at the "=" and ":" of COMP_WORDBREAKS, as in
-  # --output=go-template=... or a path with ":": join the pieces.
-  for ((i = 1; i < COMP_CWORD; i++)); do
+  local i n word rest before pos=0 adjacent glue=0 prev="" __go_global_update_word
+  # Bash also splits words at the "=" and ":" of COMP_WORDBREAKS, as in
+  # --output=go-template=... or a path with ":". Join a piece to the one
+  # before when nothing separates them in COMP_LINE and either is "=" or ":".
+  for ((i = 0; i <= COMP_CWORD; i++)); do
     word="${COMP_WORDS[i]}"
-    n=${#args[@]}
-    if ((n > 0)) && [[ "${word}" =~ ^[=:]+$ ]]; then
-      args[n - 1]+="${word}"
-      glue=1
-      continue
+    rest="${COMP_LINE:pos}"
+    before="${rest%%"${word}"*}"
+    # An empty word being typed starts where the line ends.
+    [[ -z "${word}" ]] && before="${rest}"
+    adjacent=0
+    if [[ "${before}" != "${rest}" ]]; then
+      [[ -z "${before}" && ${i} -gt 0 ]] && adjacent=1
+      pos=$((pos + ${#before} + ${#word}))
     fi
+    if ((adjacent)) && [[ "${word}" =~ ^[=:]+$ || "${prev}" =~ ^[=:]+$ ]]; then
+      glue=1
+    else
+      glue=0
+    fi
+    prev="${word}"
+    ((i == 0 || i == COMP_CWORD)) && continue
+    n=${#args[@]}
     __go-global-update_dequote "${word}"
-    if ((glue)); then
+    if ((glue && n > 0)); then
       args[n - 1]+="${__go_global_update_word}"
     else
       args+=("${__go_global_update_word}")
     fi
-    glue=0
   done
   n=${#args[@]}
-  if ((n > 0)) && [[ "${cur}" =~ ^[=:]+$ ]]; then
-    # The cursor is right after the "=" of --flag=: readline completes the
-    # empty word after it.
-    args[n - 1]+="${cur}"
-    cur=""
-  elif ((!glue)) && [[ "${cur}" == -* ]]; then
+  if ((glue && n > 0)); then
+    if [[ "${cur}" =~ ^[=:]+$ ]]; then
+      # The cursor is right after the "=" of --flag=: readline completes
+      # the empty word after it.
+      args[n - 1]+="${cur}"
+      cur=""
+    fi
+    # Otherwise the word being typed continues the last argument, such as
+    # the value after --flag=, which the flag before it already says.
+  elif [[ "${cur}" == -* ]]; then
     __go-global-update_dequote "${cur}"
     args+=("${__go_global_update_word}")
   fi
 
-  local cmd="${COMP_WORDS[0]}"
-  # The command as typed: expand a leading "~/" as the shell would have.
+  # $1 is the command as typed. COMP_WORDS[0] may be only a piece of it.
+  local cmd="${1:-go-global-update}"
+  [[ "${cmd##*/}" == go-global-update ]] || cmd=go-global-update
+  # Expand a leading "~/" as the shell would have.
   # shellcheck disable=SC2088
   [[ "${cmd}" == "~/"* ]] && cmd="${HOME}/${cmd#"~/"}"
 
