@@ -1,5 +1,20 @@
 # Changelog
 
+## [0.4.1](https://github.com/Gelio/go-global-update/compare/v0.4.0...v0.4.1) (2026-12-27)
+
+
+### Bug Fixes
+
+* compare against GOBIN cleaned, as go install does ([fa7f2fb](https://github.com/Gelio/go-global-update/commit/fa7f2fb8eecedbe3a6857a0afec19e7dbd27924f))
+* match pins by the file name a binary resolves to ([6cbcdbc](https://github.com/Gelio/go-global-update/commit/6cbcdbce8de47e870e06c989173071d114a6ad3b))
+* refine the renamed-copy skip ([0d28d14](https://github.com/Gelio/go-global-update/commit/0d28d14f7dbdf1ffa65a8c8de044634a23822ce1))
+* reject a pins config that is a dangling symlink ([1811538](https://github.com/Gelio/go-global-update/commit/1811538f003c205994e2a1a100b780b58ac84762))
+* skip binaries in a subdirectory of GOBIN ([68c2029](https://github.com/Gelio/go-global-update/commit/68c20298ca1a39c7034efb6833b3af8156eb8376))
+* skip renamed binaries instead of installing the default name ([694a5aa](https://github.com/Gelio/go-global-update/commit/694a5aacc77a3014b5ad08b98a86c5ae8f04e530))
+* tell GOBIN subdirectories by the resolved path ([7569a1e](https://github.com/Gelio/go-global-update/commit/7569a1e2994757cb091e44cf6fd8054a51d2d3f7))
+* treat a symlink to GOBIN as GOBIN itself ([bbfbb7a](https://github.com/Gelio/go-global-update/commit/bbfbb7ab2e0196d0f7aadcc332a96fe773450848))
+* walk the config path from its start to find dangling symlinks ([846fc6a](https://github.com/Gelio/go-global-update/commit/846fc6a1add23f8304d33a38c393ef87d85e9a8a))
+
 ## [0.4.0](https://github.com/Gelio/go-global-update/compare/v0.3.0...v0.4.0) (2026-12-24)
 
 
