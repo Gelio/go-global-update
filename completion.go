@@ -38,10 +38,12 @@ type completionArgsKey struct{}
 // to remove.
 var markerFirst = map[string][][2]string{
 	"zsh": {
-		// Zsh rejects a zero-length substring at offset 1. The range
-		// between the command and current word can be empty.
-		{"${words[@]:0:#words[@]-1} ${current} --generate-shell-completion", "${words[1]} --generate-shell-completion ${words[2,-2]} ${current}"},
-		{"${words[@]:0:#words[@]-1} --generate-shell-completion", "${words[1]} --generate-shell-completion ${words[2,-2]}"},
+		// CURRENT identifies the word under the cursor. Ignore later words
+		// and use a range for earlier arguments, since zsh rejects a
+		// zero-length substring at offset 1.
+		{`current=${words[-1]} # -1 means "the last element"`, "current=${words[CURRENT]}"},
+		{"${words[@]:0:#words[@]-1} ${current} --generate-shell-completion", "${words[1]} --generate-shell-completion ${words[2,CURRENT-1]} ${current}"},
+		{"${words[@]:0:#words[@]-1} --generate-shell-completion", "${words[1]} --generate-shell-completion ${words[2,CURRENT-1]}"},
 	},
 	"fish": {
 		{"$args[1] $args[2..-1] $lastArg --generate-shell-completion", "$args[1] --generate-shell-completion $args[2..-1] $lastArg"},
