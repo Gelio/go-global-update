@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.5.1](https://github.com/Gelio/go-global-update/compare/v0.5.0...v0.5.1) (2026-12-27)
+
+
+### Bug Fixes
+
+* **cli:** let the last value win when a flag is given in two forms ([75af192](https://github.com/Gelio/go-global-update/commit/75af192a73fe3c953215d35cbbb9e3a7a9e72530))
+
 ## [0.5.0](https://github.com/Gelio/go-global-update/compare/v0.4.1...v0.5.0) (2026-12-27)
 
 
