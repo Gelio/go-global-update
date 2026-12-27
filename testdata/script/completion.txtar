@@ -200,7 +200,8 @@ touch ran
 # complete.sh LINE completes LINE at its end as bash does: it splits LINE
 # into COMP_WORDS at blanks and around runs of "=", ":" and "@" (from
 # COMP_WORDBREAKS), outside quotes, and prints the suggestions.
-source <(go-global-update completion bash)
+# bash 3.2, as on macOS, cannot source a process substitution.
+eval "$(go-global-update completion bash)"
 line="$1"
 COMP_LINE="${line}"
 COMP_POINT=${#line}

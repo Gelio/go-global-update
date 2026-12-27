@@ -37,7 +37,8 @@ func configureCompletionCommand(cmd *cli.Command) {
 	for _, sub := range cmd.Commands {
 		if sub.Name == "bash" {
 			sub.Action = func(_ context.Context, c *cli.Command) error {
-				_, err := io.WriteString(c.Root().Writer, bashCompletion)
+				// A checkout with CRLF line endings would break the script.
+				_, err := io.WriteString(c.Root().Writer, strings.ReplaceAll(bashCompletion, "\r\n", "\n"))
 				return err
 			}
 		}

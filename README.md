@@ -416,7 +416,7 @@ installs, so develop templates with `--dry-run`.
 
 ```sh
 # bash: add to ~/.bashrc
-source <(go-global-update completion bash)
+eval "$(go-global-update completion bash)"
 
 # zsh: add to ~/.zshrc, after compinit
 source <(go-global-update completion zsh)
