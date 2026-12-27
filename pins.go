@@ -40,7 +40,6 @@ func pinCommands(newCmdRunner func(*slog.Logger) gocli.GoCmdRunner) []*cli.Comma
 	for _, cmd := range commands {
 		cmd.OnUsageError = func(_ context.Context, _ *cli.Command, err error, _ bool) error { return usageError(err) }
 		cmd.HideVersion = true
-		cmd.StopOnNthArg = new(1)
 		cmd.Before = func(ctx context.Context, c *cli.Command) (context.Context, error) {
 			if ctx.Value(completionArgsKey{}) != nil {
 				// The flag being typed, such as --n, may parse as one of these.

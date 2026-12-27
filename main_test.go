@@ -61,8 +61,8 @@ func TestInvalidOutputRunsNoGoCommand(t *testing.T) {
 	}
 }
 
-// After a "--" that comes before the first binary name, every argument is a
-// binary name, even one that names a subcommand. The pin subcommand stands in
+// After a "--", every argument is a binary name, even one that names a
+// subcommand. Before it, flags can come anywhere. The pin subcommand stands in
 // for the ones the app may gain.
 func TestDoubleDashArgsAreBinaryNames(t *testing.T) {
 	tests := []struct {
@@ -77,9 +77,15 @@ func TestDoubleDashArgsAreBinaryNames(t *testing.T) {
 		{[]string{"--jobs=4", "--", "pin"}, "root", []string{"pin"}},
 		{[]string{"--", "--", "pin"}, "root", []string{"--", "pin"}},
 		{[]string{"--", "-n"}, "root", []string{"-n"}},
-		{[]string{"gopls", "--", "pin"}, "root", []string{"gopls", "--", "pin"}},
+		{[]string{"gopls", "--", "pin"}, "root", []string{"gopls", "pin"}},
+		{[]string{"gopls", "--", "-n", "--"}, "root", []string{"gopls", "-n", "--"}},
+		{[]string{"gopls", "-n", "pin"}, "root", []string{"gopls", "pin"}},
+		{[]string{"gopls", "-nj", "4", "help"}, "root", []string{"gopls", "help"}},
+		{[]string{"gopls", "-o", "--", "-n"}, "root", []string{"gopls"}},
+		{[]string{"gopls", " -n "}, "root", []string{"gopls", " -n "}},
 		{[]string{"pin", "x"}, "pin", []string{"x"}},
 		{[]string{"-n", "pin", "--", "x"}, "pin", []string{"x"}},
+		{[]string{"pin", "x", "-n", "--", "-y"}, "pin", []string{"x", "-y"}},
 		// "--" is the value of -o here, so pin is the first argument.
 		{[]string{"-o", "--", "pin"}, "pin", []string{}},
 	}
@@ -361,8 +367,10 @@ func TestPinCommandUsage(t *testing.T) {
 		{[]string{"--jobs", "2", "pins"}, "--jobs cannot be used with the pins command"},
 		{[]string{"--no-major-check", "pins"}, "--no-major-check cannot be used with the pins command"},
 		{[]string{"-v", "pins"}, "--verbose cannot be used with the pins command"},
-		{[]string{"pin", "hello@v1", "--help", "--unknown"}, "pin takes one"},
-		{[]string{"pin", "hello@v1", "--note", "x"}, "pin takes one"},
+		{[]string{"unpin", "hello", "--force"}, "--force cannot be used with the unpin command"},
+		{[]string{"pin", "hello@v1", "--help", "--unknown"}, "flag provided but not defined: -unknown"},
+		{[]string{"pin", "hello@v1", "--note"}, "flag needs an argument: --note"},
+		{[]string{"pin", "hello@v1", "--", "--note", "x"}, "pin takes one"},
 		{[]string{"pin", "--help", " --unknown"}, "flag provided but not defined"},
 	} {
 		t.Run(strings.Join(tc.args, " "), func(t *testing.T) {

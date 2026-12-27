@@ -175,17 +175,7 @@ func completeCommand(positional func(context.Context, *cli.Command) []string) cl
 	return func(ctx context.Context, c *cli.Command) {
 		word := lastCompletionWord(ctx)
 		w := c.Root().Writer
-		given := binaryNames(c.Args().Slice())
-		// A word being typed after the first positional argument is
-		// positional too, even one that starts with "-" (StopOnNthArg).
-		before := given
-		if n := len(given); n > 0 && given[n-1] == word && strings.HasPrefix(word, "-") {
-			before = given[:n-1]
-		}
-		if len(before) > 0 {
-			printLines(w, filterSuggestions(positional(ctx, c), given))
-			return
-		}
+		given := c.Args().Slice()
 		flag, hasValue := typedFlag(c, word)
 		if flag != nil && takesValue(flag) && !hasValue {
 			if slices.Contains(flag.Names(), "output") {
@@ -195,7 +185,11 @@ func completeCommand(positional func(context.Context, *cli.Command) []string) cl
 			// which suits --config.
 			return
 		}
-		if strings.HasPrefix(word, "-") && flag == nil {
+		// After a positional argument, take "--" for the separator: the scripts
+		// pass "x --" for "x -- " too, where a suggested --dry-run would be
+		// one more name, and the update would run.
+		separator := word == "--" && len(given) > 0 && given[0] != "--"
+		if strings.HasPrefix(word, "-") && flag == nil && !separator {
 			printFlags(c, word)
 			return
 		}

@@ -39,7 +39,7 @@ exec go-global-update --debug hello$exe
 stderr 'install example.com/hello@v1.0.1\]'
 exec go version -m $GOBIN/hello$exe
 stdout 'v1.0.1'
-exec go-global-update pin --note '' hello@v1.0.0
+exec go-global-update pin hello@v1.0.0 --note ''
 exec go-global-update pins
 ! stdout waiting
 exec go-global-update --force hello$exe

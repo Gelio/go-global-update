@@ -86,9 +86,6 @@ If arguments are provided, only those binaries will be updated.`,
 		EnableShellCompletion:           true,
 		ShellComplete:                   completeRoot(newCmdRunner),
 		ConfigureShellCompletionCommand: configureCompletionCommand,
-		// NOTE: arguments after the first binary name are binary names too,
-		// not flags, as in urfave/cli v2. v3 parses flags anywhere by default.
-		StopOnNthArg: new(1),
 		// main reports every error. By default urfave/cli exits with the
 		// code of any error that has an ExitCode method, wrapped or not:
 		// that includes go's *exec.ExitError, which is -1 (exit status 255)
@@ -207,18 +204,8 @@ If arguments are provided, only those binaries will be updated.`,
 	}
 }
 
-// runApp runs app with args (the program name first), after checking the
-// flags before the first binary name (see checkLeadingFlags). It puts a "--"
-// before a first binary name that has whitespace before a "-", such as
-// " --force ": v3 trims it and reads a flag, v2 read a binary name.
-//
-// It also makes every argument after a "--" that comes before the first
-// binary name a binary name, even one that names a subcommand:
-// `go-global-update -- help` updates a binary named help. urfave/cli v3
-// drops that "--" and then picks a subcommand by the first argument after
-// it, so runApp doubles the "--": v3 drops the first one and keeps the
-// second as the first argument, which names no subcommand, so the root
-// action runs, and binaryNames drops the second one.
+// runApp runs app with args (the program name first), after checking them and
+// putting the flags first (see flagsFirst).
 func runApp(ctx context.Context, app *cli.Command, args []string) error {
 	args = completionArgs(args)
 	if isCompletionRequest(args) {
@@ -226,24 +213,27 @@ func runApp(ctx context.Context, app *cli.Command, args []string) error {
 		return app.Run(context.WithValue(ctx, completionArgsKey{}, args), args)
 	}
 
-	terminator, err := checkLeadingFlags(app, args)
+	args, err := flagsFirst(app, args)
 	if err != nil {
 		return usageError(err)
-	}
-	if terminator >= 0 {
-		args = slices.Insert(slices.Clone(args), terminator, "--")
 	}
 
 	return app.Run(ctx, args)
 }
 
-// checkLeadingFlags checks the flags in args (the program name first) up to
-// the first positional argument or "--", continuing with a selected
-// subcommand and its flags. It returns the root index of that "--",
-// or of the first positional argument if it needs a "--" before it (see
-// runApp), or -1. It
-// rejects what urfave/cli v2 rejected and v3 lets through or reads
-// differently:
+// flagsFirst checks the flags in args (the program name first), which can
+// come anywhere before a "--", and returns args with the flags before a "--"
+// and the positional arguments after it. A subcommand, which only the first
+// positional argument can select, keeps the flags before its name there.
+//
+// The "--" makes urfave/cli v3 take the positional arguments as they are. On
+// its own, it would trim " --force " and read a flag, and stop reading flags
+// at -1. The root command gets a second "--": v3 drops the first one and then
+// picks a subcommand by the next argument, so `go-global-update -- help`,
+// which updates a binary named help, needs one that names no subcommand.
+// binaryNames drops it.
+//
+// flagsFirst rejects what could run an install by accident if v3 read it:
 //   - a flag the app does not define, even -1 or -!, which v3 takes for a
 //     positional argument
 //   - an inline value on a group of short flags, such as -vf=true, which v3
@@ -252,8 +242,70 @@ func runApp(ctx context.Context, app *cli.Command, args []string) error {
 //
 // It runs before v3, so --help does not hide these errors. It does not check
 // flag values: v3 does, after it handles --help.
-func checkLeadingFlags(cmd *cli.Command, args []string) (int, error) {
-	root := cmd
+func flagsFirst(root *cli.Command, args []string) ([]string, error) {
+	cmd := root
+	flags := slices.Clone(args[:1])
+	var positional []string
+
+	for i := 1; i < len(args); i++ {
+		arg := args[i]
+		if arg == "--" {
+			positional = append(positional, args[i+1:]...)
+			break
+		}
+		if len(arg) < 2 || arg[0] != '-' {
+			if cmd != root && strings.HasPrefix(strings.TrimSpace(arg), "-") {
+				return nil, fmt.Errorf("flag provided but not defined: %q", arg)
+			}
+			if cmd == root && len(positional) == 0 {
+				if slices.Contains(builtinCommands, arg) {
+					return append(flags, args[i:]...), nil
+				}
+				if sub := root.Command(arg); sub != nil {
+					cmd = sub
+					flags = append(flags, arg)
+					continue
+				}
+			}
+			positional = append(positional, arg)
+			continue
+		}
+
+		takesNext, err := checkFlag(cmd, root, arg)
+		if err != nil {
+			return nil, err
+		}
+		flags = append(flags, arg)
+		if takesNext {
+			i++
+			if i == len(args) {
+				// v3 reports it, after it handles --help. It would take a "--"
+				// added here for the value.
+				return flags, nil
+			}
+			flags = append(flags, args[i])
+		}
+	}
+
+	if len(positional) == 0 {
+		return flags, nil
+	}
+	flags = append(flags, "--")
+	if cmd == root {
+		flags = append(flags, "--")
+	}
+
+	return append(flags, positional...), nil
+}
+
+// builtinCommands are the commands urfave/cli adds to the root command only
+// when it runs. They parse their own arguments, and run no update.
+var builtinCommands = []string{"help", "h", "completion"}
+
+// checkFlag checks the syntax of arg, a flag or a group of short flags of cmd
+// or root (see flagsFirst), and reports whether its value is the next
+// argument.
+func checkFlag(cmd, root *cli.Command, arg string) (bool, error) {
 	lookup := func(name string) cli.Flag {
 		flag := lookupFlag(cmd, name)
 		if flag == nil && cmd != root {
@@ -262,63 +314,30 @@ func checkLeadingFlags(cmd *cli.Command, args []string) (int, error) {
 		return flag
 	}
 
-argsLoop:
-	for i := 1; i < len(args); i++ {
-		arg := args[i]
-		if arg == "--" {
-			if cmd != root {
-				return -1, nil
-			}
-			return i, nil
-		}
-		if len(arg) < 2 || arg[0] != '-' {
-			// The first positional argument.
-			for _, sub := range cmd.Commands {
-				if sub.Name == arg {
-					cmd = sub
-					continue argsLoop
-				}
-			}
-			if strings.HasPrefix(strings.TrimSpace(arg), "-") {
-				if cmd != root {
-					return -1, fmt.Errorf("flag provided but not defined: %q", arg)
-				}
-				return i, nil
-			}
-			return -1, nil
-		}
-
-		name := arg[1:]
-		long := name[0] == '-'
-		if long {
-			name = name[1:]
-		}
-		name, _, hasValue := strings.Cut(name, "=")
-		if name == "" || name[0] == '-' {
-			return -1, fmt.Errorf("bad flag syntax: %s", arg)
-		}
-
-		flags := []cli.Flag{lookup(name)}
-		if flags[0] == nil && !long && !hasValue && (cmd.UseShortOptionHandling || root.UseShortOptionHandling) {
-			// A group of short flags, such as -nv.
-			flags = flags[:0]
-			for _, r := range name {
-				flags = append(flags, lookup(string(r)))
-			}
-		}
-		for _, flag := range flags {
-			if flag == nil {
-				return -1, fmt.Errorf("flag provided but not defined: -%s", name)
-			}
-		}
-		// Only the last flag of a group can take a value.
-		last, ok := flags[len(flags)-1].(cli.DocGenerationFlag)
-		if ok && last.TakesValue() && !hasValue {
-			i++
-		}
+	name := arg[1:]
+	long := name[0] == '-'
+	if long {
+		name = name[1:]
+	}
+	name, _, hasValue := strings.Cut(name, "=")
+	if name == "" || name[0] == '-' {
+		return false, fmt.Errorf("bad flag syntax: %s", arg)
 	}
 
-	return -1, nil
+	flags := []cli.Flag{lookup(name)}
+	if flags[0] == nil && !long && !hasValue && (cmd.UseShortOptionHandling || root.UseShortOptionHandling) {
+		// A group of short flags, such as -nv.
+		flags = flags[:0]
+		for _, r := range name {
+			flags = append(flags, lookup(string(r)))
+		}
+	}
+	if slices.Contains(flags, nil) {
+		return false, fmt.Errorf("flag provided but not defined: -%s", name)
+	}
+
+	// Only the last flag of a group can take a value.
+	return takesValue(flags[len(flags)-1]) && !hasValue, nil
 }
 
 // lookupFlag returns the flag of cmd named name, or nil. It knows the help
@@ -338,7 +357,7 @@ func usageError(err error) error {
 }
 
 // binaryNames returns the root command's arguments without the "--" that
-// runApp adds.
+// flagsFirst adds.
 func binaryNames(args []string) []string {
 	if len(args) > 0 && args[0] == "--" {
 		return args[1:]
