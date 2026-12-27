@@ -80,9 +80,12 @@ go-global-update -n -o wide
 go-global-update -n -o json`,
 		Description: `By default it will update all upgradable binaries in GOBIN.
 If arguments are provided, only those binaries will be updated.`,
-		Version:                versionFromBuildInfo(debug.ReadBuildInfo()),
-		ArgsUsage:              "[binaries to update...]",
-		UseShortOptionHandling: true,
+		Version:                         versionFromBuildInfo(debug.ReadBuildInfo()),
+		ArgsUsage:                       "[binaries to update...]",
+		UseShortOptionHandling:          true,
+		EnableShellCompletion:           true,
+		ShellComplete:                   completeRoot(newCmdRunner),
+		ConfigureShellCompletionCommand: configureCompletionCommand,
 		// NOTE: arguments after the first binary name are binary names too,
 		// not flags, as in urfave/cli v2. v3 parses flags anywhere by default.
 		StopOnNthArg: new(1),
@@ -217,6 +220,12 @@ If arguments are provided, only those binaries will be updated.`,
 // second as the first argument, which names no subcommand, so the root
 // action runs, and binaryNames drops the second one.
 func runApp(ctx context.Context, app *cli.Command, args []string) error {
+	args = completionArgs(args)
+	if isCompletionRequest(args) {
+		// The words before the cursor need not be a valid command line yet.
+		return app.Run(context.WithValue(ctx, completionArgsKey{}, args), args)
+	}
+
 	terminator, err := checkLeadingFlags(app, args)
 	if err != nil {
 		return usageError(err)

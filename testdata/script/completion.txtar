@@ -1,0 +1,254 @@
+# Shell completion: the scripts pass the words before the cursor, and the
+# flag being typed, with --generate-shell-completion last.
+exec go install example.com/hello@v1.0.0
+exec go install example.com/greet@v1.0.0
+
+# The binaries in GOBIN and the subcommands.
+exec go-global-update --generate-shell-completion
+stdout '^hello(\.exe)?$'
+stdout '^greet(\.exe)?$'
+stdout '^pin$'
+stdout '^unpin$'
+stdout '^pins$'
+! stdout '^completion$'
+! stderr .
+
+# After a binary name, the other binaries only.
+exec go-global-update -n greet$exe --generate-shell-completion
+stdout '^hello(\.exe)?$'
+! stdout '^greet'
+! stdout '^pin$'
+
+# The flags while one is typed. A word that is not yet a valid flag passes.
+exec go-global-update --d --generate-shell-completion
+stdout '^--debug:'
+stdout '^--dry-run:'
+! stdout '^--force'
+! stdout hello
+
+# The values of -o. After a bool flag, the binaries.
+exec go-global-update -o --generate-shell-completion
+stdout '^table$'
+stdout '^json$'
+! stdout hello
+exec go-global-update --output --generate-shell-completion
+stdout '^wide$'
+exec go-global-update -n --generate-shell-completion
+stdout '^hello(\.exe)?$'
+! stdout '^table$'
+
+# Nothing for other values, so the shell suggests files.
+exec go-global-update --config --generate-shell-completion
+! stdout .
+exec go-global-update -j --generate-shell-completion
+! stdout .
+
+# A "--" being typed is a flag. Nothing past it.
+exec go-global-update -- --generate-shell-completion
+stdout '^--force:'
+exec go-global-update -- greet --generate-shell-completion
+! stdout .
+
+# The pin commands leave out the root flags they reject.
+exec go-global-update pins -- --generate-shell-completion
+stdout '^--config:'
+! stdout '^--dry-run'
+! stdout '^--version'
+
+exec go-global-update pins --c --generate-shell-completion
+stdout '^--config:'
+stdout '^--colors:'
+exec go-global-update pin --n --generate-shell-completion
+stdout '^--note:'
+! stdout '^--no-major-check'
+exec go-global-update unpin --d --generate-shell-completion
+stdout '^--debug:'
+! stdout '^--dry-run'
+
+# unpin suggests the pinned binaries, from --config too.
+exec go-global-update unpin --generate-shell-completion
+! stdout .
+exec go-global-update pin hello@v1.0.0
+exec go-global-update pin greet@v1.0.0
+exec go-global-update unpin --generate-shell-completion
+stdout '^hello$'
+stdout '^greet$'
+exec go-global-update unpin hello --generate-shell-completion
+! stdout hello
+stdout '^greet$'
+exec go-global-update unpin --config $WORK/other.json --generate-shell-completion
+! stdout .
+exec go-global-update pin --generate-shell-completion
+! stdout .
+
+# The bash script passes the completion flag first, so that an older
+# go-global-update rejects it instead of taking it for an argument.
+exec go-global-update --generate-shell-completion unpin hello
+stdout '^greet$'
+! stdout hello
+exec go-global-update pins
+stdout hello
+
+# A config that is not a regular file is not read: a named pipe would block.
+[!windows] exec mkfifo $WORK/fifo
+[!windows] exec go-global-update unpin --config $WORK/fifo --generate-shell-completion
+[!windows] ! stdout .
+
+# After the first binary name, every word is a binary name, even one that
+# starts with "-", so no flags or -o values.
+exec go-global-update greet$exe --dr --generate-shell-completion
+stdout '^hello(\.exe)?$'
+! stdout '^--'
+exec go-global-update greet$exe -o --generate-shell-completion
+stdout '^hello(\.exe)?$'
+! stdout '^table$'
+
+# The pin commands reject root-only flags, so they are not suggested after one.
+exec go-global-update -n --generate-shell-completion
+! stdout '^pin$'
+exec go-global-update --debug --generate-shell-completion
+stdout '^pin$'
+
+# A name that is unsafe to put on a command line unquoted is left out.
+cp $GOBIN/hello$exe $GOBIN/'$(touch pwned)'
+cp $GOBIN/hello$exe $GOBIN/hello@v2
+exec go-global-update --generate-shell-completion
+! stdout 'pwned'
+! stdout '@'
+rm $GOBIN/'$(touch pwned)' $GOBIN/hello@v2
+
+# A completion request runs no update.
+exec go version -m $GOBIN/hello$exe
+stdout 'v1.0.0'
+
+# The scripts for each shell.
+exec go-global-update completion bash
+stdout 'complete .* go-global-update$'
+# They pass the completion flag right after the command, so that an older
+# go-global-update rejects it instead of taking it for an argument.
+exec go-global-update completion zsh
+stdout '^#compdef go-global-update'
+stdout -count=2 '\$\{words\[1\]\} --generate-shell-completion '
+! stdout 'current\} --generate-shell-completion'
+exec go-global-update completion fish
+stdout '^complete -c go-global-update'
+stdout -count=2 '\$args\[1\] --generate-shell-completion '
+exec go-global-update completion pwsh
+stdout 'Register-ArgumentCompleter'
+stdout '@\(''--generate-shell-completion''\) \+'
+
+# The bash script, as bash runs it on a typed line (complete.sh). It
+# evaluates nothing: a "#" before the cursor does not comment out the
+# completion request and run an update.
+[!exec:bash] stop
+[windows] stop
+exec bash complete.sh 'go-global-update --dr'
+stdout '^--dry-run$'
+exec bash complete.sh 'go-global-update -o j'
+stdout '^json$'
+exec bash complete.sh 'go-global-update -n h'
+stdout '^hello$'
+exec bash complete.sh 'go-global-update --output=j'
+stdout '^json$'
+exec bash complete.sh 'go-global-update --output='
+stdout '^table$'
+exec bash complete.sh 'go-global-update --output=go-template=''{{.name}}'' --d'
+stdout '^--debug$'
+exec bash complete.sh 'go-global-update unpin '
+stdout '^greet$'
+exec bash complete.sh 'go-global-update unpin "gr'
+stdout '^greet$'
+exec bash complete.sh 'go-global-update --output="j'
+stdout '^json$'
+exec bash complete.sh 'go-global-update --config=other.json unpin '
+! stdout .
+
+# Quotes, escapes, and a ":" next to a space in the config path.
+cp config.json 'my pins.json'
+exec bash complete.sh 'go-global-update --config "my pins.json" unpin '
+stdout '^greet$'
+exec bash complete.sh 'go-global-update --config my\ pins.json unpin '
+stdout '^greet$'
+cp config.json 'pins.json:'
+exec bash complete.sh 'go-global-update --config pins.json: unpin '
+stdout '^greet$'
+cp config.json ':pins.json'
+exec bash complete.sh 'go-global-update --config :pins.json unpin '
+stdout '^greet$'
+
+# A command path with ":", "=" or "@", which bash splits too. A command
+# that is not bare, or an absolute path without shell syntax, such as
+# $X/go-global-update or ./go-global-update, runs nothing: an earlier cd on
+# the line could change what it means.
+mkdir 'probe:=@'
+exec bash -c 'ln -s "$(command -v go-global-update)" "$PWD/probe:=@/go-global-update"'
+exec bash complete.sh $WORK/'probe:=@/go-global-update unpin '
+stdout '^greet$'
+mkdir '$X'
+cp probe.sh '$X/go-global-update'
+chmod 755 '$X/go-global-update'
+exec bash complete.sh '$X/go-global-update --dr'
+! stdout .
+! exists ran
+cp probe.sh go-global-update
+chmod 755 go-global-update
+exec bash complete.sh './go-global-update --dr'
+! stdout .
+! exists ran
+
+exec bash complete.sh 'go-global-update # x '
+exec bash complete.sh 'go-global-update unpin greet # x '
+exec go-global-update pins
+stdout greet
+exec go version -m $GOBIN/hello$exe
+stdout 'v1.0.0'
+
+-- probe.sh --
+#!/bin/sh
+touch ran
+-- complete.sh --
+# complete.sh LINE completes LINE at its end as bash does: it splits LINE
+# into COMP_WORDS at blanks and around runs of "=", ":" and "@" (from
+# COMP_WORDBREAKS), outside quotes, and prints the suggestions.
+# bash 3.2, as on macOS, cannot source a process substitution.
+eval "$(go-global-update completion bash)"
+line="$1"
+COMP_LINE="${line}"
+COMP_POINT=${#line}
+COMP_WORDS=()
+word=""
+q=""
+inword=0
+for ((i = 0; i < ${#line}; i++)); do
+  ch="${line:i:1}"
+  if [[ -n "${q}" ]]; then
+    word+="${ch}"
+    [[ "${ch}" == "${q}" ]] && q=""
+    continue
+  fi
+  case "${ch}" in
+    "'" | '"')
+      [[ "${word}" =~ ^[=:@]+$ ]] && COMP_WORDS+=("${word}") && word=""
+      q="${ch}" word+="${ch}" inword=1
+      ;;
+    "\\")
+      word+="${ch}${line:i+1:1}" i=$((i + 1)) inword=1
+      ;;
+    ' ')
+      ((inword)) && COMP_WORDS+=("${word}") && word="" inword=0
+      ;;
+    '=' | ':' | '@')
+      ((inword)) && [[ ! "${word}" =~ ^[=:@]+$ ]] && COMP_WORDS+=("${word}") && word=""
+      word+="${ch}" inword=1
+      ;;
+    *)
+      [[ "${word}" =~ ^[=:@]+$ ]] && COMP_WORDS+=("${word}") && word=""
+      word+="${ch}" inword=1
+      ;;
+  esac
+done
+COMP_WORDS+=("${word}")
+COMP_CWORD=$((${#COMP_WORDS[@]} - 1))
+# $1 is the command word as typed.
+__go-global-update_complete "${line%% *}" "${COMP_WORDS[COMP_CWORD]}" "${COMP_WORDS[COMP_CWORD - 1]}"
+printf '%s\n' "${COMPREPLY[@]}"
