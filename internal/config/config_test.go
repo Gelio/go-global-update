@@ -214,6 +214,35 @@ func TestLoadCollidingPins(t *testing.T) {
 	}
 }
 
+// A config path that is a dangling symlink is an error, not a missing config:
+// treating it as missing would update binaries as if nothing were pinned.
+func TestLoadDanglingSymlink(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("Unix symlink")
+	}
+	dir := t.TempDir()
+	link := filepath.Join(dir, "config.json")
+	if err := os.Symlink("target.json", link); err != nil {
+		t.Fatal(err)
+	}
+	chain := filepath.Join(dir, "chain.json")
+	if err := os.Symlink(link, chain); err != nil {
+		t.Fatal(err)
+	}
+	for _, path := range []string{link, chain, filepath.Join(link, "config.json")} {
+		_, err := Load(path)
+		if err == nil || !strings.Contains(err.Error(), "config path is a symlink to a missing file") || !strings.Contains(err.Error(), path) {
+			t.Fatalf("Load(%q): %v", path, err)
+		}
+	}
+
+	// A missing file outside any symlink is still an empty config.
+	cfg, err := Load(filepath.Join(dir, "missing", "config.json"))
+	if err != nil || cfg.Version != 1 || len(cfg.Pins) != 0 {
+		t.Fatalf("Load(missing): %+v %v", cfg, err)
+	}
+}
+
 func TestSaveDanglingSymlink(t *testing.T) {
 	if runtime.GOOS == "windows" {
 		t.Skip("Unix symlink and permissions")

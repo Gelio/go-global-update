@@ -1,0 +1,18 @@
+# A config path that is a symlink to a missing file is an error. Updating as if
+# nothing were pinned would upgrade pinned binaries.
+[windows] skip 'symlinks need privileges'
+
+exec go install example.com/hello@v1.0.0
+symlink $WORK/pins.json -> $WORK/missing.json
+env GO_GLOBAL_UPDATE_CONFIG=$WORK/pins.json
+
+! exec go-global-update -n
+stderr 'config path is a symlink to a missing file'
+! stdout 'can upgrade'
+
+! exec go-global-update pins
+stderr 'config path is a symlink to a missing file'
+
+# --ignore-pins does not read the config.
+exec go-global-update -n --ignore-pins
+stdout '^hello\s+v1.0.0\s+can upgrade to v1.1.0'

@@ -108,6 +108,11 @@ func load(path string) (Config, error) {
 	cfg := Config{Version: 1, Pins: map[string]Pin{}}
 	f, err := os.Open(path)
 	if errors.Is(err, os.ErrNotExist) {
+		// A dangling symlink is a config the user meant to have, so it is an
+		// error rather than an empty config.
+		if _, err := resolvePath(path); err != nil {
+			return Config{}, err
+		}
 		return cfg, nil
 	}
 	if err != nil {
@@ -149,8 +154,8 @@ func (cfg Config) Save(path string) error {
 	return nil
 }
 
-// savePath follows existing symlinks and rejects dangling ones.
-func savePath(path string) (string, error) {
+// resolvePath follows existing symlinks and rejects dangling ones.
+func resolvePath(path string) (string, error) {
 	resolved, err := filepath.EvalSymlinks(path)
 	if err == nil {
 		return resolved, nil
@@ -178,7 +183,7 @@ func savePath(path string) (string, error) {
 }
 
 func (cfg Config) save(path string) error {
-	path, err := savePath(path)
+	path, err := resolvePath(path)
 	if err != nil {
 		return err
 	}
