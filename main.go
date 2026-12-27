@@ -248,8 +248,6 @@ func runApp(ctx context.Context, app *cli.Command, args []string) error {
 //     positional argument
 //   - an inline value on a group of short flags, such as -vf=true, which v3
 //     gives to every flag of the group
-//   - two forms of the same flag, such as -n --dry-run=false, of which v3
-//     keeps the last value
 //   - bad flag syntax, such as ---n or -=x
 //
 // It runs before v3, so --help does not hide these errors. It does not check
@@ -262,14 +260,6 @@ func checkLeadingFlags(cmd *cli.Command, args []string) (int, error) {
 			return lookupFlag(root, name)
 		}
 		return flag
-	}
-	forms := map[cli.Flag]string{}
-	use := func(flag cli.Flag, name string) error {
-		if form, ok := forms[flag]; ok && form != name {
-			return fmt.Errorf("cannot use two forms of the same flag: %s %s", form, name)
-		}
-		forms[flag] = name
-		return nil
 	}
 
 argsLoop:
@@ -316,16 +306,9 @@ argsLoop:
 				flags = append(flags, lookup(string(r)))
 			}
 		}
-		for j, flag := range flags {
+		for _, flag := range flags {
 			if flag == nil {
 				return -1, fmt.Errorf("flag provided but not defined: -%s", name)
-			}
-			form := name
-			if len(flags) > 1 {
-				form = string([]rune(name)[j])
-			}
-			if err := use(flag, form); err != nil {
-				return -1, err
 			}
 		}
 		// Only the last flag of a group can take a value.
