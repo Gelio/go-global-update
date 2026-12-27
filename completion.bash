@@ -63,7 +63,7 @@ __go-global-update_complete() {
       glue=0
     fi
     prev="${word}"
-    ((i == 0 || i == COMP_CWORD)) && continue
+    ((i == COMP_CWORD)) && continue
     n=${#args[@]}
     __go-global-update_dequote "${word}"
     if ((glue && n > 0)); then
@@ -87,12 +87,19 @@ __go-global-update_complete() {
     args+=("${__go_global_update_word}")
   fi
 
-  # $1 is the command as typed. COMP_WORDS[0] may be only a piece of it.
-  local cmd="${1:-go-global-update}"
-  [[ "${cmd##*/}" == go-global-update ]] || cmd=go-global-update
-  # Expand a leading "~/" as the shell would have.
+  # The first argument is the command, which bash may have split too.
+  args=(${args[@]+"${args[@]:1}"})
+
+  # $1 is the command as typed, unexpanded. Run it only if it means what it
+  # says, such as ./go-global-update or ~/go/bin/go-global-update, or else
+  # the go-global-update in PATH.
+  local cmd="$1"
   # shellcheck disable=SC2088
-  [[ "${cmd}" == "~/"* ]] && cmd="${HOME}/${cmd#"~/"}"
+  if [[ "${cmd##*/}" != go-global-update || ! "${cmd#"~/"}" =~ ^[A-Za-z0-9._+@:=/-]+$ ]]; then
+    cmd=go-global-update
+  elif [[ "${cmd}" == "~/"* ]]; then
+    cmd="${HOME}/${cmd#"~/"}"
+  fi
 
   COMPREPLY=()
   local line token

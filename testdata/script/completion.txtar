@@ -151,6 +151,20 @@ cp config.json ':pins.json'
 exec bash complete.sh 'go-global-update --config :pins.json unpin '
 stdout '^greet$'
 
+# A command path with ":" or "=", which bash splits too. A command that is
+# not plain text, such as $X/go-global-update, runs the one in PATH, not a
+# file of that name.
+mkdir 'probe:='
+exec bash -c 'ln -s "$(command -v go-global-update)" probe:=/go-global-update'
+exec bash complete.sh 'probe:=/go-global-update unpin '
+stdout '^greet$'
+mkdir '$X'
+cp probe.sh '$X/go-global-update'
+chmod 755 '$X/go-global-update'
+exec bash complete.sh '$X/go-global-update --dr'
+stdout '^--dry-run$'
+! exists ran
+
 exec bash complete.sh 'go-global-update # x '
 exec bash complete.sh 'go-global-update unpin greet # x '
 exec go-global-update pins
@@ -158,6 +172,9 @@ stdout greet
 exec go version -m $GOBIN/hello$exe
 stdout 'v1.0.0'
 
+-- probe.sh --
+#!/bin/sh
+touch ran
 -- complete.sh --
 # complete.sh LINE completes LINE at its end as bash does: it splits LINE
 # into COMP_WORDS at blanks and around runs of "=" and ":" (from
@@ -200,5 +217,6 @@ for ((i = 0; i < ${#line}; i++)); do
 done
 COMP_WORDS+=("${word}")
 COMP_CWORD=$((${#COMP_WORDS[@]} - 1))
-__go-global-update_complete go-global-update "${COMP_WORDS[COMP_CWORD]}" "${COMP_WORDS[COMP_CWORD - 1]}"
+# $1 is the command word as typed.
+__go-global-update_complete "${line%% *}" "${COMP_WORDS[COMP_CWORD]}" "${COMP_WORDS[COMP_CWORD - 1]}"
 printf '%s\n' "${COMPREPLY[@]}"
