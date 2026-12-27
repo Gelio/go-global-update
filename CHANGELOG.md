@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.5.0](https://github.com/Gelio/go-global-update/compare/v0.4.1...v0.5.0) (2026-12-27)
+
+
+### Features
+
+* complete binary names, flags and pins in bash, zsh, fish and PowerShell ([#13](https://github.com/Gelio/go-global-update/issues/13), [#68](https://github.com/Gelio/go-global-update/pull/68)) ([64fa1f2](https://github.com/Gelio/go-global-update/commit/64fa1f2f0feae776a699e76c6a25febf7dfac1a6))
+
 ## [0.4.1](https://github.com/Gelio/go-global-update/compare/v0.4.0...v0.4.1) (2026-12-27)
 
 
