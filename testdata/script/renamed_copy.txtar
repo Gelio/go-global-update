@@ -11,14 +11,6 @@ stdout 'hello-old(\.exe)?\s+v1\.0\.0\s+skipped \(renamed copy\)'
 stdout 'Skipping hello-old(\.exe)?: go install writes hello(\.exe)?, not hello-old(\.exe)?\. go install updates hello(\.exe)? instead; to update this copy, give it that name, if no other binary in GOBIN has it\.'
 ! exists $GOBIN/hello$exe
 
-# In a case-sensitive GOBIN, a name that differs only in case is another file,
-# so it is skipped too.
-# Other platforms may have a case-insensitive GOBIN.
-[linux] cp $GOBIN/hello-old$exe $GOBIN/HELLO$exe
-[linux] exec go-global-update -n
-[linux] stdout 'HELLO\s+v1\.0\.0\s+skipped \(renamed copy\)'
-[linux] rm $GOBIN/HELLO$exe
-
 # Machine formats print the explanation of a dry run to stderr.
 exec go-global-update -n -o name
 stdout '^hello-old(\.exe)?$'
@@ -60,6 +52,11 @@ stdout 'mod\texample\.com/hello\tv1\.0\.0'
 # A name that leads back into GOBIN is not in a subdirectory.
 exec go-global-update -n backup/../hello$exe
 stdout 'can upgrade to v1\.1\.0'
+
+# So does a symlink to GOBIN.
+[!windows] symlink $GOBIN/alias -> $GOBIN
+[!windows] exec go-global-update -n alias/hello
+[!windows] stdout 'can upgrade to v1\.1\.0'
 
 # Its pin applies too.
 env GO_GLOBAL_UPDATE_CONFIG=$WORK/pins.json

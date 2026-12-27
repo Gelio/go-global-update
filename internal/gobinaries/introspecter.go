@@ -101,16 +101,14 @@ func (i *Introspecter) InspectInstalled(binaryName string) (GoBinary, error) {
 	}
 
 	goBinary := GoBinary{
-		ModuleURL: moduleInfo.moduleURL,
-		PathURL:   moduleInfo.pathURL,
-		Version:   moduleInfo.version,
-		Name:      binaryName,
-		Path:      binaryPath,
-		VCS:       moduleInfo.vcs,
-		BuildTags: moduleInfo.buildTags,
-		// Join cleans the path, so a name such as ../bin/tool that leads
-		// back into GOBIN is not in a subdirectory.
-		InSubdirectory: filepath.Dir(binaryPath) != filepath.Clean(i.gobin),
+		ModuleURL:      moduleInfo.moduleURL,
+		PathURL:        moduleInfo.pathURL,
+		Version:        moduleInfo.version,
+		Name:           binaryName,
+		Path:           binaryPath,
+		VCS:            moduleInfo.vcs,
+		BuildTags:      moduleInfo.buildTags,
+		InSubdirectory: !sameDirectory(filepath.Dir(binaryPath), i.gobin),
 	}
 
 	return goBinary, nil
@@ -238,4 +236,22 @@ func findBuildSetting(output, key string) string {
 	}
 
 	return ""
+}
+
+// sameDirectory reports whether two paths name the same directory. Join
+// cleans a path, so a name such as ../bin/tool that leads back into GOBIN
+// compares equal, and a symlink to GOBIN is the same directory too.
+func sameDirectory(a, b string) bool {
+	if a == filepath.Clean(b) {
+		return true
+	}
+	infoA, err := os.Stat(a)
+	if err != nil {
+		return false
+	}
+	infoB, err := os.Stat(b)
+	if err != nil {
+		return false
+	}
+	return os.SameFile(infoA, infoB)
 }
