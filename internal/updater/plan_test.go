@@ -1,6 +1,7 @@
 package updater
 
 import (
+	"os"
 	"path/filepath"
 	"testing"
 
@@ -102,7 +103,6 @@ func TestPlanUpdateSkipsRenamedCopies(t *testing.T) {
 		{"renamed copy", binary("tool-old", "example.com/tool"), false, skip(SkipRenamed)},
 		{"renamed copy, force", binary("tool-old", "example.com/tool"), true, skip(SkipRenamed)},
 		{"renamed copy of a command", binary("fmt", "mvdan.cc/gofumpt/cmd/gofumpt"), false, skip(SkipRenamed)},
-		{"name differs only in case, no such file", binary("TOOL", "example.com/tool"), false, skip(SkipRenamed)},
 		{"unknown package path", binary("tool-old", ""), false, upgrade},
 		{"default name in a subdirectory", binary(filepath.Join("backup", "tool"), "example.com/tool"), false, skip(SkipRenamed)},
 		{
@@ -129,12 +129,41 @@ func TestPlanUpdateSkipsRenamedCopies(t *testing.T) {
 		assert.Equal(t, skip(SkipPinnedDestination), planUpdate(pinned, false))
 	})
 
-	// A name that differs only in case is conservatively skipped: two names can
-	// share a file without naming the same directory entry (a hard link), and
-	// an install replaces one entry.
-	t.Run("a case-only rename is skipped", func(t *testing.T) {
+	// A name that differs only in case is the file go install writes only in a
+	// case-insensitive directory. A fixture whose file does not exist cannot
+	// show that, so it is skipped.
+	t.Run("a case-only rename without a file is skipped", func(t *testing.T) {
 		caseOnly := binary("TOOL", "example.com/tool")
 		assert.Equal(t, skip(SkipRenamed), planUpdate(caseOnly, false))
+	})
+
+	t.Run("a case-only rename on disk", func(t *testing.T) {
+		dir := t.TempDir()
+		caseOnly := binary("TOOL", "example.com/tool")
+		caseOnly.Path = filepath.Join(dir, "TOOL"+executableSuffix)
+		if err := os.WriteFile(caseOnly.Path, []byte("binary"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		want := skip(SkipRenamed)
+		if _, err := os.Stat(filepath.Join(dir, "tool"+executableSuffix)); err == nil {
+			want = upgrade // A case-insensitive directory: the same entry.
+		}
+		assert.Equal(t, want, planUpdate(caseOnly, false))
+
+		// So is the binary named in another case than its entry.
+		if want == upgrade {
+			other := caseOnly
+			other.Path = filepath.Join(dir, "Tool"+executableSuffix)
+			assert.Equal(t, upgrade, planUpdate(other, false))
+		}
+
+		// Two entries that share a file are distinct: an install replaces one.
+		if want == skip(SkipRenamed) {
+			if err := os.Link(caseOnly.Path, filepath.Join(dir, "tool"+executableSuffix)); err != nil {
+				t.Skip("hard links:", err)
+			}
+			assert.Equal(t, skip(SkipRenamed), planUpdate(caseOnly, false))
+		}
 	})
 
 	// The platform suffix is part of the executable name, so a Windows binary

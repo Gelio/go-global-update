@@ -2,7 +2,9 @@ package updater
 
 import (
 	"fmt"
+	"os"
 	"path/filepath"
+	"strings"
 
 	"github.com/Gelio/go-global-update/internal/gobinaries"
 )
@@ -68,18 +70,54 @@ func planUpdate(b gobinaries.GoBinary, force bool) plannedUpdate {
 // isRenamedCopy reports whether go install would write a file other than the
 // binary's own, because the binary's file name is not the executable name
 // derived from its package path, or because the binary is in a subdirectory
-// of GOBIN, where go install never writes. The comparison is exact, including the
-// executable suffix, so a name that differs only in case is conservatively
-// treated as renamed: on a case-insensitive volume it may name the same
-// directory entry, but a hard link shows that two names can share a file
-// without naming the same entry, and an install replaces one entry. A binary
-// whose file name or package path is unknown is not treated as renamed.
+// of GOBIN, where go install never writes. The comparison includes the
+// executable suffix. A binary whose file name or package path is unknown is
+// not treated as renamed.
 func isRenamedCopy(b gobinaries.GoBinary) bool {
 	if b.Path == "" || b.PathURL == "" {
 		return false
 	}
 	defaultName := gobinaries.ExecutableName(b.PathURL) + executableSuffix
-	return filepath.Base(b.Path) != defaultName || inSubdirectory(b)
+	return !sameFileName(b.Path, defaultName) || inSubdirectory(b)
+}
+
+// sameFileName reports whether the binary at path is the directory entry go
+// install writes as defaultName. A name that differs only in case is that
+// entry only in a case-insensitive directory, which can be told by the
+// default name opening the binary itself while the directory does not list
+// both spellings. Two entries that share a file (a hard link) are distinct, since an
+// install replaces one entry. Without a way to tell, a case-only difference
+// is treated as a renamed copy.
+func sameFileName(path, defaultName string) bool {
+	base := filepath.Base(path)
+	if base == defaultName {
+		return true
+	}
+	if !strings.EqualFold(base, defaultName) {
+		return false
+	}
+	dir := filepath.Dir(path)
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		return false
+	}
+	var listsBase, listsDefault bool
+	for _, entry := range entries {
+		listsBase = listsBase || entry.Name() == base
+		listsDefault = listsDefault || entry.Name() == defaultName
+	}
+	if listsBase && listsDefault {
+		return false
+	}
+	binary, err := os.Stat(path)
+	if err != nil {
+		return false
+	}
+	destination, err := os.Stat(filepath.Join(dir, defaultName))
+	if err != nil {
+		return false
+	}
+	return os.SameFile(binary, destination)
 }
 
 // inSubdirectory reports whether the binary, named on the command line, is in
@@ -95,7 +133,7 @@ func renamedCopyHint(b gobinaries.GoBinary) (why, fix string) {
 	if inSubdirectory(b) {
 		return "The binary is in a subdirectory of GOBIN", "go install writes only to GOBIN itself."
 	}
-	return "The binary is a renamed copy", fmt.Sprintf("Rename it to %s to update it with go install.", defaultName)
+	return "The binary is a renamed copy", fmt.Sprintf("go install updates %s instead; to update this copy, give it that name, if no other binary in GOBIN has it.", defaultName)
 }
 
 func planUnrestrictedUpdate(b gobinaries.GoBinary, force bool) plannedUpdate {
