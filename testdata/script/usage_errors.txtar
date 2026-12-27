@@ -22,7 +22,7 @@ exec go-global-update --help
 stdout 'GLOBAL OPTIONS'
 ! stderr .
 
-# Flags urfave/cli v3 would read differently than v2 are usage errors, found
+# Flag syntax that could run an install by accident is a usage error, found
 # before any go command runs, even after --help.
 exec go install example.com/hello@v1.0.0
 ! exec go-global-update -o json -1 hello$exe
@@ -67,18 +67,23 @@ stderr 'incorrect usage: flag provided but not defined: -force  '
 exec go-global-update -n '--output=go-template={{range .binaries}}{{.name}}{{end}} '
 stdout '^hello(\.exe)? $'
 
-# v3 would keep the last value and install.
-! exec go-global-update -n --dry-run=false hello$exe
-! stdout .
-stderr 'incorrect usage: cannot use two forms of the same flag: n dry-run '
+# Two forms of one flag are accepted, as in urfave/cli v3: the last value
+# wins, so a trailing --dry-run=false installs and a trailing -n does not.
+exec go-global-update --dry-run=false -n hello$exe
+stdout 'hello(\.exe)?\s+v1.0.0\s+can upgrade to v1.1.0'
+! stdout 'Upgrading'
 
-! exec go-global-update -j 2 -nv --jobs=3
-! stdout .
-stderr 'incorrect usage: cannot use two forms of the same flag: j jobs '
+exec go-global-update -j 2 -n --jobs=3 hello$exe
+stdout 'hello(\.exe)?\s+v1.0.0\s+can upgrade to v1.1.0'
+! stdout 'Upgrading'
 
 # The same form twice is fine.
 exec go-global-update -n -n -nv hello$exe
 stdout 'hello(\.exe)?\s+v1.0.0\s+can upgrade to v1.1.0'
+
+# A later value of the other form wins, so this one installs.
+exec go-global-update -n --dry-run=false hello$exe
+stdout 'Upgrading hello(\.exe)? to v1.1.0'
 
 # Flag values are checked after --help, which wins.
 exec go-global-update --help --jobs invalid
