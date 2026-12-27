@@ -91,20 +91,21 @@ __go-global-update_complete() {
   # The first argument is the command, which bash may have split too.
   args=(${args[@]+"${args[@]:1}"})
 
-  # $1 is the command as typed, unexpanded. Run it only if it is an
-  # absolute path, or one under ~/, without shell syntax: a relative path
-  # could mean another directory once an earlier "cd" on the line runs.
-  # Else run the go-global-update in PATH.
+  # $1 is the command as typed, unexpanded. Run what the shell would run:
+  # go-global-update from PATH when typed bare, or an absolute path, or one
+  # under ~/, without shell syntax. A relative path could name another file
+  # once an earlier "cd" on the line runs, so suggest nothing for it, and
+  # the shell suggests file names.
+  COMPREPLY=()
   local cmd="$1" re='^/[A-Za-z0-9._+@:=/-]*$'
   # shellcheck disable=SC2088
   if [[ "${cmd}" == "~/"* && -n "${HOME}" ]]; then
     cmd="${HOME}/${cmd#"~/"}"
   fi
-  if [[ "${cmd##*/}" != go-global-update || ! "${cmd}" =~ ${re} ]]; then
-    cmd=go-global-update
+  if [[ "${cmd}" != go-global-update ]] && [[ "${cmd##*/}" != go-global-update || ! "${cmd}" =~ ${re} ]]; then
+    return 0
   fi
 
-  COMPREPLY=()
   local line token
   while IFS= read -r line; do
     # A suggestion ends at the first ":" not escaped as "\:".

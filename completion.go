@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
+	"os"
 	"slices"
 	"strings"
 	"unicode/utf8"
@@ -152,7 +153,8 @@ func filterSuggestions(names, given []string) []string {
 
 // safeSuggestion reports whether s can be put on the command line as it is:
 // the shells insert a suggestion unquoted, so a file name in GOBIN such as
-// "$(cmd)" would run cmd once the line is run.
+// "$(cmd)" would run cmd once the line is run. It leaves out "@", ":" and
+// "=" too: readline replaces only the part of the word after them.
 func safeSuggestion(s string) bool {
 	if s == "" || s[0] == '-' {
 		return false
@@ -163,7 +165,7 @@ func safeSuggestion(s string) bool {
 }
 
 func safeRune(r rune) bool {
-	return 'a' <= r && r <= 'z' || 'A' <= r && r <= 'Z' || '0' <= r && r <= '9' || strings.ContainsRune("._+@-", r)
+	return 'a' <= r && r <= 'z' || 'A' <= r && r <= 'Z' || '0' <= r && r <= '9' || strings.ContainsRune("._+-", r)
 }
 
 // printFlags prints the flags of c, and of the commands above it, whose long
@@ -225,6 +227,11 @@ func completeRoot(newCmdRunner func(*slog.Logger) gocli.GoCmdRunner) cli.ShellCo
 
 // gobinNames returns the files in GOBIN, or nothing if it cannot be read.
 func gobinNames(newCmdRunner func(*slog.Logger) gocli.GoCmdRunner) []string {
+	// Tab must not download a toolchain that a go.mod in the working
+	// directory asks for.
+	if err := os.Setenv("GOTOOLCHAIN", "local"); err != nil {
+		return nil
+	}
 	logger := slog.New(slog.DiscardHandler)
 	goCLI := gocli.New(newCmdRunner(logger))
 	gobin, err := updater.GetExecutableBinariesPath(&goCLI)

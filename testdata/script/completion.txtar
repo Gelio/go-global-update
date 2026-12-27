@@ -98,9 +98,11 @@ stdout '^pin$'
 
 # A name that is unsafe to put on a command line unquoted is left out.
 cp $GOBIN/hello$exe $GOBIN/'$(touch pwned)'
+cp $GOBIN/hello$exe $GOBIN/hello@v2
 exec go-global-update --generate-shell-completion
 ! stdout 'pwned'
-rm $GOBIN/'$(touch pwned)'
+! stdout '@'
+rm $GOBIN/'$(touch pwned)' $GOBIN/hello@v2
 
 # A completion request runs no update.
 exec go version -m $GOBIN/hello$exe
@@ -152,9 +154,9 @@ exec bash complete.sh 'go-global-update --config :pins.json unpin '
 stdout '^greet$'
 
 # A command path with ":", "=" or "@", which bash splits too. A command
-# that is not an absolute path without shell syntax, such as
-# $X/go-global-update or ./go-global-update, runs the one in PATH: an
-# earlier cd on the line could change what it means.
+# that is not bare, or an absolute path without shell syntax, such as
+# $X/go-global-update or ./go-global-update, runs nothing: an earlier cd on
+# the line could change what it means.
 mkdir 'probe:=@'
 exec bash -c 'ln -s "$(command -v go-global-update)" "$PWD/probe:=@/go-global-update"'
 exec bash complete.sh $WORK/'probe:=@/go-global-update unpin '
@@ -163,12 +165,12 @@ mkdir '$X'
 cp probe.sh '$X/go-global-update'
 chmod 755 '$X/go-global-update'
 exec bash complete.sh '$X/go-global-update --dr'
-stdout '^--dry-run$'
+! stdout .
 ! exists ran
 cp probe.sh go-global-update
 chmod 755 go-global-update
 exec bash complete.sh './go-global-update --dr'
-stdout '^--dry-run$'
+! stdout .
 ! exists ran
 
 exec bash complete.sh 'go-global-update # x '
