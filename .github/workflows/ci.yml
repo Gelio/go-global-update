@@ -59,6 +59,9 @@ jobs:
           sudo apt-get install -y --no-install-recommends zsh fish
       - name: Install Fish
         if: runner.os == 'macOS'
+        env:
+          HOMEBREW_NO_AUTO_UPDATE: 1
+          HOMEBREW_NO_INSTALL_CLEANUP: 1
         # Use the system Bash 3.2 even if Homebrew also has Bash.
         run: |
           brew install fish

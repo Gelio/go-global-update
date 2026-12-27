@@ -30,6 +30,9 @@ stdout '^json$'
 stdout '^name$'
 ! stdout '^hello'
 
+exec zsh -f driver.zsh 'go-global-update -o j hello' 21
+stdout '^json$'
+
 exec go-global-update pin hello@v1.0.0
 exec zsh -f driver.zsh 'go-global-update unpin '
 stdout '^hello$'
@@ -42,8 +45,13 @@ zmodload zsh/zpty || exit 1
 zpty -b child zsh -f || exit 1
 trap 'zpty -d child' EXIT
 : > matches
-zpty -w child 'source ./setup.zsh'
-zpty -w -n child "$1"$'\t'
+zpty -w child 'source ./setup.zsh' || exit 1
+# Move left from the end of the line to the requested cursor position.
+keys=$1
+for ((i = ${#1}; i > ${2:-${#1}}; i--)); do
+  keys+=$'\x02'
+done
+zpty -w -n child "$keys"$'\t' || exit 1
 while (( SECONDS < 20 )); do
   if zpty -r child output; then
     transcript+=$output
@@ -51,6 +59,9 @@ while (( SECONDS < 20 )); do
       cat matches
       exit
     fi
+  elif ! zpty -t child; then
+    print -u2 -r -- "Zsh exited before completion: $transcript"
+    exit 1
   else
     sleep 0.05
   fi
@@ -78,4 +89,5 @@ capture() {
   print -r -- COMPLETE_DONE
 }
 zle -C capture complete-word capture
+bindkey '^B' backward-char
 bindkey '^I' capture

@@ -30,6 +30,7 @@ stdout '^name$'
 
 # A comment must not turn a completion into an update.
 exec bash complete.sh 'go-global-update hello'$exe' # '
+stdout '^greet(\.exe)?$'
 exec go version -m $GOBIN/hello$exe
 stdout 'v1\.0\.0'
 
@@ -47,6 +48,8 @@ exec bash complete.sh 'go-global-update -o j'
 stdout '^json$'
 exec bash complete.sh 'go-global-update -n h'
 stdout '^hello(\.exe)?$'
+exec bash complete.sh 'go-global-update -o j hello' 21
+stdout '^json$'
 exec bash complete.sh 'go-global-update --output=j'
 stdout '^json$'
 exec bash complete.sh 'go-global-update --output='
@@ -98,32 +101,38 @@ exec bash complete.sh './go-global-update --dr'
 ! stdout .
 ! exists ran
 
+# A comment must not turn a completion into an update or remove a pin.
 exec bash complete.sh 'go-global-update # x '
+stdout '^hello(\.exe)?$'
+exec go version -m $GOBIN/hello$exe
+stdout 'v1\.0\.0'
+
+exec go-global-update pin hello@v1.0.0
 exec bash complete.sh 'go-global-update unpin greet # x '
+stdout '^hello$'
 exec go-global-update pins
 stdout greet
-exec go version -m $GOBIN/hello$exe
-stdout 'v1.0.0'
 
 -- probe.sh --
 #!/bin/sh
 touch ran
 -- complete.sh --
-# complete.sh LINE completes LINE at its end as bash does: it splits LINE
-# into COMP_WORDS at blanks and around runs of "=", ":" and "@" (from
-# COMP_WORDBREAKS), outside quotes, and prints the suggestions.
+# complete.sh LINE [POINT] completes at a word end (default end of line).
+# Split LINE into COMP_WORDS at blanks and around runs of "=", ":" and
+# "@" (from COMP_WORDBREAKS) outside quotes, then print the suggestions.
 source ./script.bash || exit 1
 registration=$(complete -p go-global-update) || exit 1
 fn=${registration#* -F }
 fn=${fn%% *}
 line="$1"
 COMP_LINE="${line}"
-COMP_POINT=${#line}
+COMP_POINT=${2:-${#line}}
 COMP_WORDS=()
 word=""
 q=""
 inword=0
 for ((i = 0; i < ${#line}; i++)); do
+  ((i == COMP_POINT)) && COMP_CWORD=${#COMP_WORDS[@]}
   ch="${line:i:1}"
   if [[ -n "${q}" ]]; then
     word+="${ch}"
@@ -152,7 +161,7 @@ for ((i = 0; i < ${#line}; i++)); do
   esac
 done
 COMP_WORDS+=("${word}")
-COMP_CWORD=$((${#COMP_WORDS[@]} - 1))
+((COMP_POINT == ${#line})) && COMP_CWORD=$((${#COMP_WORDS[@]} - 1))
 # $1 is the command word as typed.
-"$fn" "${line%% *}" "${COMP_WORDS[COMP_CWORD]}" "${COMP_WORDS[COMP_CWORD - 1]}"
+"$fn" "${line%% *}" "${COMP_WORDS[COMP_CWORD]}" "${COMP_WORDS[COMP_CWORD - 1]}" || exit $?
 printf '%s\n' "${COMPREPLY[@]}"

@@ -32,15 +32,18 @@ stdout '^json\r?$'
 stdout '^name\r?$'
 ! stdout '^hello'
 
+exec pwsh -NoProfile -NonInteractive -File driver.ps1 'go-global-update -o j hello' 21
+stdout '^json\r?$'
+
 exec go-global-update pin hello@v1.0.0
 exec pwsh -NoProfile -NonInteractive -File driver.ps1 'go-global-update unpin '
 stdout '^hello\r?$'
 ! stdout '^greet'
 
 -- driver.ps1 --
-param([string]$line)
+param([string]$line, [int]$cursorColumn = $line.Length)
 $ErrorActionPreference = 'Stop'
 # The completer takes the command name from the script's filename.
 . ./go-global-update.ps1
-$result = TabExpansion2 -inputScript $line -cursorColumn $line.Length
+$result = TabExpansion2 -inputScript $line -cursorColumn $cursorColumn
 $result.CompletionMatches.CompletionText
