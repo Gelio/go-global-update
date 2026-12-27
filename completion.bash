@@ -115,7 +115,10 @@ __go-global-update_complete() {
     if [[ -n "${token}" && "${token}" == "${cur}"* ]]; then
       COMPREPLY+=("${token}")
     fi
-  done < <("${cmd}" ${args[@]+"${args[@]}"} --generate-shell-completion 2>/dev/null)
+  # The completion flag goes first: a go-global-update too old to know it
+  # then rejects it and runs nothing, where it would take it at the end for
+  # a binary name.
+  done < <("${cmd}" --generate-shell-completion ${args[@]+"${args[@]}"} 2>/dev/null)
   return 0
 }
 

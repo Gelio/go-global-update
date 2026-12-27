@@ -81,6 +81,19 @@ exec go-global-update unpin --config $WORK/other.json --generate-shell-completio
 exec go-global-update pin --generate-shell-completion
 ! stdout .
 
+# The bash script passes the completion flag first, so that an older
+# go-global-update rejects it instead of taking it for an argument.
+exec go-global-update --generate-shell-completion unpin hello
+stdout '^greet$'
+! stdout hello
+exec go-global-update pins
+stdout hello
+
+# A config that is not a regular file is not read: a named pipe would block.
+[!windows] exec mkfifo $WORK/fifo
+[!windows] exec go-global-update unpin --config $WORK/fifo --generate-shell-completion
+[!windows] ! stdout .
+
 # After the first binary name, every word is a binary name, even one that
 # starts with "-", so no flags or -o values.
 exec go-global-update greet$exe --dr --generate-shell-completion

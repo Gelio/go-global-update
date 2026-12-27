@@ -220,6 +220,7 @@ If arguments are provided, only those binaries will be updated.`,
 // second as the first argument, which names no subcommand, so the root
 // action runs, and binaryNames drops the second one.
 func runApp(ctx context.Context, app *cli.Command, args []string) error {
+	args = completionArgs(args)
 	if isCompletionRequest(args) {
 		// The words before the cursor need not be a valid command line yet.
 		return app.Run(context.WithValue(ctx, completionArgsKey{}, args), args)

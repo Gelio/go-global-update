@@ -11,6 +11,7 @@ import (
 	"strings"
 	"unicode/utf8"
 
+	"github.com/Gelio/go-global-update/internal/config"
 	"github.com/Gelio/go-global-update/internal/gobinaries"
 	"github.com/Gelio/go-global-update/internal/gocli"
 	"github.com/Gelio/go-global-update/internal/updater"
@@ -47,6 +48,18 @@ func configureCompletionCommand(cmd *cli.Command) {
 // shell completion suggestions.
 func isCompletionRequest(args []string) bool {
 	return len(args) > 1 && args[len(args)-1] == completionFlag
+}
+
+// completionArgs moves a completion flag that comes first in args (the
+// program name first) to the end, where urfave/cli looks for it. The bash
+// script passes it first: an older go-global-update, without completion,
+// rejects a flag it does not know there and runs nothing, while it would
+// take one at the end for a binary name, or a pin to remove.
+func completionArgs(args []string) []string {
+	if len(args) > 1 && args[1] == completionFlag {
+		return append(slices.Concat(args[:1], args[2:]), completionFlag)
+	}
+	return args
 }
 
 // lastCompletionWord returns the word before the completion flag in the
@@ -247,7 +260,15 @@ func gobinNames(newCmdRunner func(*slog.Logger) gocli.GoCmdRunner) []string {
 
 // completePinned suggests the pinned binaries.
 func completePinned(_ context.Context, c *cli.Command) []string {
-	_, cfg, err := loadPins(c)
+	path, err := config.Path(c.String("config"))
+	if err != nil {
+		return nil
+	}
+	// Reading a named pipe or a device, such as /dev/stdin, could block.
+	if info, err := os.Stat(path); err != nil || !info.Mode().IsRegular() {
+		return nil
+	}
+	cfg, err := config.Load(path)
 	if err != nil {
 		return nil
 	}
