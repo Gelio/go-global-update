@@ -422,6 +422,7 @@ eval "$(go-global-update completion bash)"
 source <(go-global-update completion zsh)
 
 # fish
+mkdir -p ~/.config/fish/completions
 go-global-update completion fish > ~/.config/fish/completions/go-global-update.fish
 ```
 

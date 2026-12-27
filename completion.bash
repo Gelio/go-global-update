@@ -40,7 +40,8 @@ __go-global-update_dequote() {
 }
 
 __go-global-update_complete() {
-  local cur="${COMP_WORDS[COMP_CWORD]}"
+  # $2 is the word being completed, up to the cursor.
+  local cur="${2-${COMP_WORDS[COMP_CWORD]}}"
   local -a args=()
   local i n word rest before pos=0 adjacent glue=0 prev="" __go_global_update_word
   # Bash also splits words at the "=", ":" and "@" of COMP_WORDBREAKS, as in
@@ -106,13 +107,16 @@ __go-global-update_complete() {
     return 0
   fi
 
-  local line token
+  # The suggestions match the word without its quotes, as in --output="j.
+  local line token match
+  __go-global-update_dequote "${cur}"
+  match="${__go_global_update_word}"
   while IFS= read -r line; do
     # A suggestion ends at the first ":" not escaped as "\:".
     token="${line//\\:/$'\x01'}"
     token="${token%%:*}"
     token="${token//$'\x01'/:}"
-    if [[ -n "${token}" && "${token}" == "${cur}"* ]]; then
+    if [[ -n "${token}" && "${token}" == "${match}"* ]]; then
       COMPREPLY+=("${token}")
     fi
   # The completion flag goes first: a go-global-update too old to know it

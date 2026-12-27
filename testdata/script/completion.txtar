@@ -124,12 +124,18 @@ stdout 'v1.0.0'
 # The scripts for each shell.
 exec go-global-update completion bash
 stdout 'complete .* go-global-update$'
+# They pass the completion flag right after the command, so that an older
+# go-global-update rejects it instead of taking it for an argument.
 exec go-global-update completion zsh
 stdout '^#compdef go-global-update'
+stdout -count=2 '\$\{words\[1\]\} --generate-shell-completion '
+! stdout 'current\} --generate-shell-completion'
 exec go-global-update completion fish
 stdout '^complete -c go-global-update'
+stdout -count=2 '\$args\[1\] --generate-shell-completion '
 exec go-global-update completion pwsh
 stdout 'Register-ArgumentCompleter'
+stdout '@\(''--generate-shell-completion''\) \+'
 
 # The bash script, as bash runs it on a typed line (complete.sh). It
 # evaluates nothing: a "#" before the cursor does not comment out the
@@ -150,6 +156,10 @@ exec bash complete.sh 'go-global-update --output=go-template=''{{.name}}'' --d'
 stdout '^--debug$'
 exec bash complete.sh 'go-global-update unpin '
 stdout '^greet$'
+exec bash complete.sh 'go-global-update unpin "gr'
+stdout '^greet$'
+exec bash complete.sh 'go-global-update --output="j'
+stdout '^json$'
 exec bash complete.sh 'go-global-update --config=other.json unpin '
 ! stdout .
 

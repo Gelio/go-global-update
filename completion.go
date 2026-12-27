@@ -31,8 +31,28 @@ var bashCompletion string
 
 type completionArgsKey struct{}
 
+// markerFirst rewrites the urfave/cli scripts for these shells to pass the
+// completion flag right after the command, as completion.bash does: a
+// go-global-update too old to know the flag then rejects it and runs
+// nothing, where it would take it at the end for a binary name, or a pin
+// to remove.
+var markerFirst = map[string][][2]string{
+	"zsh": {
+		{"${words[@]:0:#words[@]-1} ${current} --generate-shell-completion", "${words[1]} --generate-shell-completion ${words[@]:1:#words[@]-2} ${current}"},
+		{"${words[@]:0:#words[@]-1} --generate-shell-completion", "${words[1]} --generate-shell-completion ${words[@]:1:#words[@]-2}"},
+	},
+	"fish": {
+		{"$args[1] $args[2..-1] $lastArg --generate-shell-completion", "$args[1] --generate-shell-completion $args[2..-1] $lastArg"},
+		{"$args[1] $args[2..-1] --generate-shell-completion", "$args[1] --generate-shell-completion $args[2..-1]"},
+	},
+	"pwsh": {
+		{"$arguments = @($words | Select-Object -Skip 1) + '--generate-shell-completion'", "$arguments = @('--generate-shell-completion') + @($words | Select-Object -Skip 1)"},
+	},
+}
+
 // configureCompletionCommand makes "completion bash" print bashCompletion
-// in place of the script of urfave/cli, which evaluates the command line.
+// in place of the script of urfave/cli, which evaluates the command line,
+// and the scripts for the other shells pass the completion flag first.
 func configureCompletionCommand(cmd *cli.Command) {
 	for _, sub := range cmd.Commands {
 		if sub.Name == "bash" {
@@ -41,6 +61,32 @@ func configureCompletionCommand(cmd *cli.Command) {
 				_, err := io.WriteString(c.Root().Writer, strings.ReplaceAll(bashCompletion, "\r\n", "\n"))
 				return err
 			}
+			continue
+		}
+		replacements, ok := markerFirst[sub.Name]
+		if !ok {
+			continue
+		}
+		render := sub.Action
+		sub.Action = func(ctx context.Context, c *cli.Command) error {
+			root := c.Root()
+			w := root.Writer
+			var buf strings.Builder
+			root.Writer = &buf
+			err := render(ctx, c)
+			root.Writer = w
+			if err != nil {
+				return err
+			}
+			script := buf.String()
+			for _, r := range replacements {
+				if strings.Count(script, r[0]) != 1 {
+					return fmt.Errorf("cannot pass the completion flag first in the %s script of urfave/cli", c.Name)
+				}
+				script = strings.Replace(script, r[0], r[1], 1)
+			}
+			_, err = io.WriteString(w, script)
+			return err
 		}
 	}
 }
