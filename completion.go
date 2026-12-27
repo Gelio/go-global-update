@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	_ "embed"
 	"fmt"
 	"io"
 	"log/slog"
@@ -23,7 +24,23 @@ const completionFlag = "--generate-shell-completion"
 // shell would put a space after it, where the template must follow "=".
 var outputFormats = []string{"table", "wide", "json", "name"}
 
+//go:embed completion.bash
+var bashCompletion string
+
 type completionArgsKey struct{}
+
+// configureCompletionCommand makes "completion bash" print bashCompletion
+// in place of the script of urfave/cli, which evaluates the command line.
+func configureCompletionCommand(cmd *cli.Command) {
+	for _, sub := range cmd.Commands {
+		if sub.Name == "bash" {
+			sub.Action = func(_ context.Context, c *cli.Command) error {
+				_, err := io.WriteString(c.Root().Writer, bashCompletion)
+				return err
+			}
+		}
+	}
+}
 
 // isCompletionRequest reports whether args (the program name first) ask for
 // shell completion suggestions.
@@ -44,9 +61,12 @@ func lastCompletionWord(ctx context.Context) string {
 
 // typedFlag returns the flag of c, or of a command above it, that word
 // names in full, as -n or --dry-run, and whether word gives it a value
-// after "=". A word such as --n is the start of a longer flag instead.
+// after "=". A word such as --n is the start of a longer flag instead. A
+// word ending in "=", such as --output=, gives no value yet: the bash script
+// passes it so while the value after the "=" is typed.
 func typedFlag(c *cli.Command, word string) (cli.Flag, bool) {
-	name, _, hasValue := strings.Cut(word, "=")
+	name, value, _ := strings.Cut(word, "=")
+	hasValue := value != ""
 	var bare string
 	switch {
 	case strings.HasPrefix(name, "--"):
@@ -90,6 +110,17 @@ func completeCommand(positional func(context.Context, *cli.Command) []string) cl
 	return func(ctx context.Context, c *cli.Command) {
 		word := lastCompletionWord(ctx)
 		w := c.Root().Writer
+		given := binaryNames(c.Args().Slice())
+		// A word being typed after the first positional argument is
+		// positional too, even one that starts with "-" (StopOnNthArg).
+		before := given
+		if n := len(given); n > 0 && given[n-1] == word && strings.HasPrefix(word, "-") {
+			before = given[:n-1]
+		}
+		if len(before) > 0 {
+			printLines(w, filterSuggestions(positional(ctx, c), given))
+			return
+		}
 		flag, hasValue := typedFlag(c, word)
 		if flag != nil && takesValue(flag) && !hasValue {
 			if slices.Contains(flag.Names(), "output") {
@@ -103,15 +134,36 @@ func completeCommand(positional func(context.Context, *cli.Command) []string) cl
 			printFlags(c, word)
 			return
 		}
-		given := binaryNames(c.Args().Slice())
-		var suggestions []string
-		for _, s := range positional(ctx, c) {
-			if !slices.Contains(given, s) {
-				suggestions = append(suggestions, s)
-			}
-		}
-		printLines(w, suggestions)
+		printLines(w, filterSuggestions(positional(ctx, c), given))
 	}
+}
+
+// filterSuggestions leaves out the arguments already given and the names
+// that are not safe to suggest.
+func filterSuggestions(names, given []string) []string {
+	var suggestions []string
+	for _, s := range names {
+		if safeSuggestion(s) && !slices.Contains(given, s) {
+			suggestions = append(suggestions, s)
+		}
+	}
+	return suggestions
+}
+
+// safeSuggestion reports whether s can be put on the command line as it is:
+// the shells insert a suggestion unquoted, so a file name in GOBIN such as
+// "$(cmd)" would run cmd once the line is run.
+func safeSuggestion(s string) bool {
+	if s == "" || s[0] == '-' {
+		return false
+	}
+	return !strings.ContainsFunc(s, func(r rune) bool {
+		return !safeRune(r)
+	})
+}
+
+func safeRune(r rune) bool {
+	return 'a' <= r && r <= 'z' || 'A' <= r && r <= 'Z' || '0' <= r && r <= '9' || strings.ContainsRune("._+@-", r)
 }
 
 // printFlags prints the flags of c, and of the commands above it, whose long
@@ -158,11 +210,11 @@ func printLines(w io.Writer, lines []string) {
 }
 
 // completeRoot suggests the binaries in GOBIN, and the subcommands before the
-// first binary name.
+// first binary name unless a flag they reject is set.
 func completeRoot(newCmdRunner func(*slog.Logger) gocli.GoCmdRunner) cli.ShellCompleteFunc {
 	return completeCommand(func(_ context.Context, c *cli.Command) []string {
 		suggestions := gobinNames(newCmdRunner)
-		if c.NArg() == 0 {
+		if c.NArg() == 0 && !slices.ContainsFunc(rootOnlyFlags, c.IsSet) {
 			for _, sub := range c.VisibleCommands() {
 				suggestions = append(suggestions, sub.Name)
 			}
