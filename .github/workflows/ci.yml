@@ -100,6 +100,34 @@ jobs:
       - name: Check formatting of Markdown documents
         run: npm run format-docs:check
 
+  # release-please walks the history of main back to the last release commit.
+  # A branch that merges in a main holding a release can put its commits
+  # from before that merge behind the release commit, so the next release
+  # leaves them out of its changelog and its version bump. A rebase keeps
+  # them.
+  no-merge-commits:
+    name: no-merge-commits
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-26.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - name: Reject merge commits in the pull request
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          BASE_REF: ${{ github.event.pull_request.base.ref }}
+        run: |
+          merges=$(git log --merges --format='%h %s' "$BASE_SHA..$HEAD_SHA")
+          if [[ -n "$merges" ]]; then
+            echo "::error::Merge commits in this pull request. Rebase it onto the latest $BASE_REF instead, see CONTRIBUTING.md."
+            echo "$merges"
+            exit 1
+          fi
+
   lint-actions:
     name: lint-actions
     runs-on: ubuntu-26.04
