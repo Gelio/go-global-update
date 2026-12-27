@@ -1,0 +1,39 @@
+[!exec:fish] skip
+env HOME=$WORK
+exec go-global-update completion fish
+cp stdout script.fish
+exec go install example.com/hello@v1.0.0
+exec go install example.com/greet@v1.0.0
+
+exec fish driver.fish 'go-global-update '
+stdout '^hello(\.exe)?$'
+stdout '^greet(\.exe)?$'
+stdout '^pin$'
+stdout '^unpin$'
+stdout '^pins$'
+
+exec fish driver.fish 'go-global-update he'
+stdout '^hello(\.exe)?$'
+! stdout '^(greet|pin|unpin)'
+
+exec fish driver.fish 'go-global-update --d'
+stdout '^--debug$'
+stdout '^--dry-run$'
+! stdout '^--force'
+
+exec fish driver.fish 'go-global-update -o '
+stdout '^table$'
+stdout '^wide$'
+stdout '^json$'
+stdout '^name$'
+! stdout '^hello'
+
+exec go-global-update pin hello@v1.0.0
+exec fish driver.fish 'go-global-update unpin '
+stdout '^hello$'
+! stdout '^greet'
+
+-- driver.fish --
+source ./script.fish
+# Fish separates the candidate from its description with a tab.
+complete -C "$argv[1]" | string match -r '^[^\t]+'

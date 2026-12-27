@@ -1,0 +1,49 @@
+[!exec:pwsh] skip
+env HOME=$WORK
+[windows] env USERPROFILE=$WORK
+[windows] env APPDATA=$WORK
+[windows] env LOCALAPPDATA=$WORK
+[windows] env PATHEXT=.COM;.EXE;.BAT;.CMD
+exec go-global-update completion pwsh
+cp stdout go-global-update.ps1
+exec go install example.com/hello@v1.0.0
+exec go install example.com/greet@v1.0.0
+
+exec pwsh -NoProfile -NonInteractive -File driver.ps1 'go-global-update '
+stdout '^hello(\.exe)?\r?$'
+stdout '^greet(\.exe)?\r?$'
+stdout '^pin\r?$'
+stdout '^unpin\r?$'
+stdout '^pins\r?$'
+
+exec pwsh -NoProfile -NonInteractive -File driver.ps1 'go-global-update he'
+stdout '^hello(\.exe)?\r?$'
+! stdout '^(greet|pin|unpin)'
+
+exec pwsh -NoProfile -NonInteractive -File driver.ps1 'go-global-update --d'
+stdout '^--debug\r?$'
+stdout '^--dry-run\r?$'
+! stdout '^--force'
+
+exec pwsh -NoProfile -NonInteractive -File driver.ps1 'go-global-update -o '
+stdout '^table\r?$'
+stdout '^wide\r?$'
+stdout '^json\r?$'
+stdout '^name\r?$'
+! stdout '^hello'
+
+exec pwsh -NoProfile -NonInteractive -File driver.ps1 'go-global-update -o j hello' 21
+stdout '^json\r?$'
+
+exec go-global-update pin hello@v1.0.0
+exec pwsh -NoProfile -NonInteractive -File driver.ps1 'go-global-update unpin '
+stdout '^hello\r?$'
+! stdout '^greet'
+
+-- driver.ps1 --
+param([string]$line, [int]$cursorColumn = $line.Length)
+$ErrorActionPreference = 'Stop'
+# The completer takes the command name from the script's filename.
+. ./go-global-update.ps1
+$result = TabExpansion2 -inputScript $line -cursorColumn $cursorColumn
+$result.CompletionMatches.CompletionText

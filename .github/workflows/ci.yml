@@ -50,7 +50,30 @@ jobs:
 
       - run: go version
       - run: go build
+      # Exercise the generated scripts in real shells. The runners include
+      # PowerShell and Bash, and macOS also includes Zsh.
+      - name: Install Zsh and Fish
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends zsh fish
+      - name: Install Fish
+        if: runner.os == 'macOS'
+        env:
+          HOMEBREW_NO_AUTO_UPDATE: 1
+          HOMEBREW_NO_INSTALL_CLEANUP: 1
+        # Use the system Bash 3.2 even if Homebrew also has Bash.
+        run: |
+          brew install fish
+          echo /bin >> "$GITHUB_PATH"
+      # Prefer Git Bash over the Windows launcher for WSL.
+      - name: Put Git Bash first on PATH
+        if: runner.os == 'Windows'
+        run: cygpath -w /bin >> "$GITHUB_PATH"
       - run: go test -race ./...
+        env:
+          GO_GLOBAL_UPDATE_REQUIRE_SHELLS:
+            ${{ runner.os == 'Windows' && 'bash,pwsh' || 'bash,zsh,fish,pwsh' }}
 
   govulncheck:
     name: govulncheck
