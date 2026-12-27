@@ -162,9 +162,10 @@ Options (from `go-global-update --help`):
 
 `--jobs` defaults to `GOMAXPROCS` (usually the number of CPUs), capped at 8.
 
-Flags go before the binary names: every argument from the first binary name on
-is a binary name. To update a binary whose name looks like a flag or a command,
-such as `help`, put `--` before the names: `go-global-update -- help`.
+Flags can go before or after the binary names: `go-global-update gopls -n`.
+Every argument after `--` is a binary name. To update a binary whose name looks
+like a flag or a command, such as `help`, put `--` before it:
+`go-global-update -- help`.
 
 Colors are used only on a terminal. A non-empty `NO_COLOR` turns them off;
 `--colors` forces them on, even when `NO_COLOR` is set.
@@ -191,8 +192,8 @@ The config file is stored at `os.UserConfigDir()/go-global-update/config.json`
 (for example, `~/.config/go-global-update/config.json` on Linux). Set
 `GO_GLOBAL_UPDATE_CONFIG` to override the path, or pass `--config PATH` to
 override both. The flag can go before or after the subcommand. A missing file
-means no pins. Flags go before the arguments. Running pin or unpin at the same
-time from two shells can lose one change.
+means no pins. Running pin or unpin at the same time from two shells can lose
+one change.
 
 ```json
 {

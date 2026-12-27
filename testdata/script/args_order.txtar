@@ -1,16 +1,60 @@
-# Flags go before the binary names: everything from the first binary name on
-# is a binary name, even when it looks like a flag.
+# Flags can go after the binary names, so a trailing --dry-run installs
+# nothing.
 exec go install example.com/hello@v1.0.0
+exec go install example.com/greet@v1.0.0
+exec go-global-update hello$exe --dry-run
+stdout 'hello(\.exe)?\s+v1.0.0\s+can upgrade to v1.1.0'
+! stdout 'Upgrading'
+exec go-global-update hello$exe -no name greet$exe
+stdout '^hello(\.exe)?$'
+stdout '^greet(\.exe)?$'
+! stdout 'Upgrading'
+exec go version -m $GOBIN/hello$exe
+stdout 'v1.0.0'
+
+# The last value wins, wherever it is.
+exec go-global-update --dry-run=false hello$exe -n
+! stdout 'Upgrading'
+
 ! exec go-global-update -n hello$exe --force
+stderr 'cannot be used together'
+
+# Flag errors after a binary name are found before any go command runs too.
+! exec go-global-update hello$exe --dryrun
+! stdout .
+stderr 'incorrect usage: flag provided but not defined: -dryrun '
+! exec go-global-update hello$exe -1
+! stdout .
+stderr 'incorrect usage: flag provided but not defined: -1 '
+! exec go-global-update hello$exe -vf=true
+! stdout .
+stderr 'incorrect usage: flag provided but not defined: -vf '
+! exec go-global-update hello$exe ---n
+! stdout .
+stderr 'incorrect usage: bad flag syntax: ---n '
+! exec go-global-update hello$exe -o
+! stdout .
+stderr 'incorrect usage: flag needs an argument: -o '
+# --help wins over it, as it does without a name.
+exec go-global-update --help hello$exe -o
+stdout 'USAGE:'
+exec go-global-update pin hello@v1 --help --note
+stdout 'go-global-update pin '
+
+# After a "--", every argument is a binary name.
+! exec go-global-update -n hello$exe -- --force
 stdout 'hello(\.exe)?\s+v1.0.0\s+can upgrade to v1.1.0'
 stdout 'could not introspect binary --force'
 ! stderr 'cannot be used together'
 
 # An argument with whitespace before its "-" is a binary name too, not a
-# flag, even as the first argument.
+# flag, wherever it is.
 ! exec go-global-update -n ' --force '
 stdout 'could not introspect binary  --force : '
 ! stderr 'incorrect usage'
+! exec go-global-update -n hello$exe ' --force '
+stdout 'could not introspect binary  --force : '
+! stderr 'cannot be used together'
 
 # Such names are valid outside Windows.
 [!windows] cp $GOBIN/hello$exe $GOBIN/' --force '

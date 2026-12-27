@@ -94,14 +94,30 @@ stdout hello
 [!windows] exec go-global-update unpin --config $WORK/fifo --generate-shell-completion
 [!windows] ! stdout .
 
-# After the first binary name, every word is a binary name, even one that
-# starts with "-", so no flags or -o values.
+# Flags and -o values after a binary name too.
 exec go-global-update greet$exe --dr --generate-shell-completion
-stdout '^hello(\.exe)?$'
-! stdout '^--'
+stdout '^--dry-run:'
+! stdout hello
 exec go-global-update greet$exe -o --generate-shell-completion
+stdout '^table$'
+! stdout hello
+exec go-global-update greet$exe -n --generate-shell-completion
 stdout '^hello(\.exe)?$'
-! stdout '^table$'
+! stdout '^greet'
+! stdout '^pin$'
+exec go-global-update pin hello@v1 --n --generate-shell-completion
+stdout '^--note:'
+exec go-global-update greet$exe - --generate-shell-completion
+stdout '^--force:'
+# The scripts pass "greet --" for "greet -- " too, where --dry-run would be a
+# name and the update would run, so no flags there.
+exec go-global-update greet$exe -- --generate-shell-completion
+stdout '^hello(\.exe)?$'
+! stdout '^-'
+exec go-global-update -n greet$exe -- --generate-shell-completion
+! stdout '^-'
+exec go-global-update pin hello@v1 -- --generate-shell-completion
+! stdout '^-'
 
 # The pin commands reject root-only flags, so they are not suggested after one.
 exec go-global-update -n --generate-shell-completion
