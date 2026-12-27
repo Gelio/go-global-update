@@ -85,6 +85,15 @@ Mark a breaking change with `!` after the type (`feat!: ...`) or a
 `BREAKING CHANGE: <description>` footer. It is listed under
 `⚠ BREAKING CHANGES`.
 
+Bring a branch up to date with `main` by rebasing it onto the latest `main`
+(`git fetch origin && git rebase origin/main`, or your remote for this
+repository in place of `origin`), or with the "Update with rebase" option of the
+"Update branch" button, not by merging `main` into it. release-please walks the
+history of `main` back to the last release, and a merge of a `main` that holds a
+release can put the branch's earlier commits behind it, so the next release
+leaves them out. The `no-merge-commits` check rejects pull requests that contain
+merge commits.
+
 Merge pull requests with a merge commit whose description is empty, such as
 `gh pr merge --merge --body ""`, or by clearing the description field in the
 GitHub UI. GitHub otherwise puts the pull request's title in that description,
