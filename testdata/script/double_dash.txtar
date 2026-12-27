@@ -14,8 +14,8 @@ stdout 'GLOBAL OPTIONS'
 
 # After "--", they are binaries.
 exec go-global-update -n -- help h
-stdout '^help\s+v1.0.0\s+can upgrade to v1.1.0'
-stdout '^h\s+v1.0.0\s+can upgrade to v1.1.0'
+stdout '^help\s+v1.0.0\s+skipped \(renamed copy\)'
+stdout '^h\s+v1.0.0\s+skipped \(renamed copy\)'
 ! stdout 'GLOBAL OPTIONS'
 
 # So are flags.

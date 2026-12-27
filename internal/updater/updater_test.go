@@ -26,6 +26,18 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
+// TestMain clears the executable suffix for the package's tests: the fixtures
+// name their binaries without it, so a package derives the bare name too. The
+// rule that a name must carry the platform suffix has its own tests in
+// plan_test.go.
+func TestMain(m *testing.M) {
+	saved := executableSuffix
+	executableSuffix = ""
+	code := m.Run()
+	executableSuffix = saved
+	os.Exit(code)
+}
+
 func updateMockResponse(binary gobinaries.GoBinary, output string, err error) goclitest.MockResponse {
 	return goclitest.MockResponse{
 		Args:   []string{"install", binary.PathURL + "@" + binary.LatestVersion},
@@ -1193,7 +1205,9 @@ func (r *overlapRunner) WithTimeout(timeout time.Duration) gocli.GoCmdRunner {
 // Installs of binaries that go install writes to the same file (a renamed
 // copy of a binary, a build with other tags, or a package whose name differs
 // only in case, which is the same file on Windows and macOS) must not run
-// concurrently.
+// concurrently. Renamed copies are now skipped before they are planned, so the
+// guard no longer has a reachable case in this scenario; the test keeps it in
+// place and checks that the skipped copies never install anything.
 func TestInstallsWritingTheSameExecutableDoNotOverlap(t *testing.T) {
 	gofumpt := gobinariestest.GetGofumptMockBinary()
 	gofumpt.Binary.LatestVersion = "v0.4.0"
@@ -1236,7 +1250,9 @@ func TestInstallsWritingTheSameExecutableDoNotOverlap(t *testing.T) {
 	err := UpdateBinaries(slog.New(slog.DiscardHandler), Options{Jobs: 4}, &output, io.Discard, &colorsFactory, &overlapRunner{inner, state}, &lister)
 
 	require.NoError(t, err, output.String())
-	assert.Equal(t, 4, strings.Count(output.String(), "✅"), output.String())
+	assert.Equal(t, 2, strings.Count(output.String(), "✅"), output.String())
+	assert.Contains(t, output.String(), "Skipping gofumpt-old: go install writes gofumpt", output.String())
+	assert.Contains(t, output.String(), "Skipping gofumpt-tagged: go install writes gofumpt", output.String())
 	assert.Equal(t, 1, state.maxInFlight, "installs of the same executable overlapped")
 }
 

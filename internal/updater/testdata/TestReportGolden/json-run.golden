@@ -43,16 +43,10 @@
       "status": "can-upgrade",
       "builtFromSource": false,
       "buildTags": [],
-      "action": "upgrade",
-      "skipReason": "",
+      "action": "skip",
+      "skipReason": "renamed",
       "problems": [],
-      "install": {
-        "executable": "gofumpt",
-        "targetVersion": "v0.3.0",
-        "succeeded": true,
-        "error": "",
-        "output": ""
-      },
+      "install": null,
       "newerMajor": {
         "status": "none",
         "module": "",

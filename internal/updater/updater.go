@@ -120,7 +120,7 @@ func UpdateBinaries(
 	// Non-Go files found in GOBIN (for example scripts) are skipped, but a
 	// binary named on the command line must be inspectable.
 	skipNotGo := len(options.BinariesToUpdate) == 0
-	err = newSummaryPrinter(options.Output, out, errOut, colorsFactory, checkMajor).print(introspectionResults, skipNotGo)
+	err = newSummaryPrinter(options.Output, out, errOut, colorsFactory, checkMajor, options.DryRun, options.ForceReinstall).print(introspectionResults, skipNotGo)
 	if err != nil {
 		return err
 	}
@@ -324,6 +324,14 @@ func updateBinaries(
 
 			case SkipPinnedDestination:
 				fmt.Fprintf(out, "Skipping %s: go install would overwrite %s, and one of them is pinned\n", binaryNameFormatter(binary.Name), gobinaries.ExecutableName(binary.PathURL))
+
+			case SkipRenamed:
+				defaultName := gobinaries.ExecutableName(binary.PathURL) + executableSuffix
+				fmt.Fprintf(out, "Skipping %s: go install writes %s, not %s\n",
+					binaryNameFormatter(binary.Name), faintFormatter(defaultName), binaryNameFormatter(binary.Name))
+				why, fix := renamedCopyHint(binary)
+				fmt.Fprintf(out, "    %s, so installing %s would not change it.\n", why, faintFormatter(binary.PathURL))
+				fmt.Fprintf(out, "    %s\n\n", fix)
 
 			case SkipUnknownLatestVersion:
 				fmt.Fprintf(out, "Skipping reinstalling %s\n", binaryNameFormatter(binary.Name))
