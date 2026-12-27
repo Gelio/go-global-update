@@ -242,7 +242,9 @@ func findBuildSetting(output, key string) string {
 // cleans a path, so a name such as ../bin/tool that leads back into GOBIN
 // compares equal, and a symlink to GOBIN is the same directory too.
 func sameDirectory(a, b string) bool {
-	if a == filepath.Clean(b) {
+	// go install cleans GOBIN lexically too, so b is compared cleaned.
+	b = filepath.Clean(b)
+	if a == b {
 		return true
 	}
 	infoA, err := os.Stat(a)
