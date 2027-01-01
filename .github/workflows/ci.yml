@@ -100,7 +100,7 @@ jobs:
         run: |
           echo "version=$(go list -modfile=tools/go.mod -m -f '{{.Version}}' github.com/golangci/golangci-lint/v2)" >> "$GITHUB_OUTPUT"
 
-      - uses: golangci/golangci-lint-action@ba0d7d2ec06a0ea1cb5fa41b2e4a3ab91d21278a # v9.3.0
+      - uses: golangci/golangci-lint-action@7ea8a6a1a5d2fe712d3dd4b2c555144a110eb5b6 # v10.0.0
         with:
           version: ${{ steps.golangci-version.outputs.version }}
 
@@ -160,7 +160,7 @@ jobs:
         with:
           persist-credentials: false
       # Installs the jactionlint and shellcheck versions from mise.toml
-      - uses: jdx/mise-action@409a78585f16b1cb5a75497118d8054c35839b01 # v5.6.2
+      - uses: jdx/mise-action@c722c743dbd892aaee8cd40b27c07c71f159aa28 # v5.7.0
         with:
           version: 2026.12.12
       - run: mise run lint:actions

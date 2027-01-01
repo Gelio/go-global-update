@@ -110,12 +110,14 @@ earlier use the previous section headings.
 
 ## Dependency updates
 
-[Dependabot](.github/dependabot.yml) opens weekly pull requests for Go modules,
-GitHub Actions, and npm packages. Minor and patch updates of Go modules and npm
-packages merge automatically once the required checks pass. Major updates and
-all GitHub Actions updates need a manual review and merge. Dependabot does not
-update `dependabot/fetch-metadata`, which runs with a write token in the
-auto-merge workflow: update its pin by hand after reviewing the new version.
+[Dependabot](.github/dependabot.yml) opens pull requests weekly for the root Go
+module, and monthly for `tools/`, GitHub Actions, and npm packages. Minor and
+patch updates of Go modules and npm packages merge automatically once the
+required checks pass. Major updates and all GitHub Actions updates need a manual
+review and merge. GitHub Actions updates, majors included, share one pull
+request. Dependabot does not update `dependabot/fetch-metadata`, which runs with
+a write token in the auto-merge workflow: update its pin by hand after reviewing
+the new version.
 
 With strict branch protection, a second Dependabot pull request falls behind
 `main` once the first merges. If Dependabot does not rebase it, comment

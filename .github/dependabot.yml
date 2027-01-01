@@ -1,4 +1,7 @@
 version: 2
+# Only what ships in the binary updates weekly. Development tooling is monthly,
+# to spend fewer pull requests and CI runs on it. Security updates, where
+# enabled, don't wait for the schedule.
 updates:
   - package-ecosystem: github-actions
     directory: /
@@ -10,16 +13,15 @@ updates:
       prefix: chore
       include: scope
     schedule:
-      interval: weekly
+      interval: monthly
     cooldown:
       default-days: 7
+    # Majors too: every Actions update needs a manual review, so splitting them
+    # off would only add a pull request
     groups:
       github-actions:
         patterns:
           - "*"
-        update-types:
-          - minor
-          - patch
   # Dependencies of the built binary: a patch release ships the update
   - package-ecosystem: gomod
     directory: /
@@ -46,7 +48,7 @@ updates:
       prefix: chore
       include: scope
     schedule:
-      interval: weekly
+      interval: monthly
     cooldown:
       default-days: 7
       semver-minor-days: 14
@@ -64,7 +66,7 @@ updates:
       prefix: chore
       include: scope
     schedule:
-      interval: weekly
+      interval: monthly
     cooldown:
       default-days: 7
       semver-minor-days: 14
