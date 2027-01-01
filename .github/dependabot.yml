@@ -13,13 +13,12 @@ updates:
       interval: weekly
     cooldown:
       default-days: 7
+    # Majors too: every Actions update needs a manual review, so splitting them
+    # off would only add a pull request
     groups:
       github-actions:
         patterns:
           - "*"
-        update-types:
-          - minor
-          - patch
   # Dependencies of the built binary: a patch release ships the update
   - package-ecosystem: gomod
     directory: /
