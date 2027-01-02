@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.6.1](https://github.com/Gelio/go-global-update/compare/v0.6.0...v0.6.1) (2027-01-02)
+
+
+### Bug Fixes
+
+* **deps:** bump github.com/urfave/cli/v3 ([db57cef](https://github.com/Gelio/go-global-update/commit/db57cef6e70967827abe47bef97d7d7ab277e0e3))
+
 ## [0.6.0](https://github.com/Gelio/go-global-update/compare/v0.5.1...v0.6.0) (2026-12-27)
 
 
